@@ -1034,7 +1034,7 @@ export const LEVELS: LevelDef[] = [
 - [ ] **Step 4: 运行测试，确认通过**
 
 Run: `npm test`
-Expected: 输出包含 `# tests 34`、`# pass 34`、`# fail 0`。测试会输出 10 行难度参考，例如 `关卡 10：14 根木条，开局可抽出 1 根，共 8 轮`。
+Expected: 输出包含 `# tests 34`、`# pass 34`、`# fail 0`。测试会输出 10 行难度参考，例如 `关卡 10：14 根木条，开局可抽出 1 根，共 9 轮`。
 
 - [ ] **Step 5: 提交**
 
