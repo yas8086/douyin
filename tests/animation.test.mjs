@@ -9,7 +9,7 @@ test('没有动画时处于空闲状态，偏移为 0', () => {
   assert.deepEqual(a.activeIds(), []);
 });
 
-test('动画开始后处于忙碌状态，结束后恢复空闲并触发回调', () => {
+test('动画开始后处于忙碌状态，结束后恢复空闲并只触发一次回调', () => {
   const a = new Animator();
   let done = 0;
   a.update(0);
@@ -22,6 +22,8 @@ test('动画开始后处于忙碌状态，结束后恢复空闲并触发回调',
   a.update(DURATION.slideOut);
   assert.equal(done, 1);
   assert.equal(a.busy, false);
+  a.update(DURATION.slideOut + 100);
+  assert.equal(done, 1);
 });
 
 test('滑出动画从原位平滑移动到终点，方向决定偏移的轴向', () => {
@@ -38,22 +40,37 @@ test('滑出动画从原位平滑移动到终点，方向决定偏移的轴向',
   assert.ok(Math.abs(a.slideOf(1) - 120) < 0.01);
 });
 
-test('被挡住的木条先滑到阻挡处，再弹回原位', () => {
+test('被挡住的木条先滑到阻挡处，再弹回原位，结束时只触发一次回调', () => {
   const a = new Animator();
+  let done = 0;
   a.update(0);
-  a.start(1, 'bump', 'down', 40, () => {});
+  a.start(1, 'bump', 'down', 40, () => { done++; });
   a.update(DURATION.bumpOut);
   assert.ok(Math.abs(a.slideOf(1) - 40) < 0.001);
+  a.update(DURATION.bumpOut + DURATION.bumpBack / 2);
+  assert.ok(Math.abs(a.slideOf(1) - 10) < 0.001); // 弹回到一半，此时抖动项为 0
+  a.update(DURATION.bumpOut + DURATION.bumpBack - 1);
+  assert.ok(Math.abs(a.slideOf(1)) < 0.01);
   a.update(DURATION.bumpOut + DURATION.bumpBack);
   assert.equal(a.busy, false);
-  assert.equal(a.slideOf(1), 0);
+  assert.equal(done, 1);
 });
 
-test('前端紧贴阻挡物时，木条只在原位抖动', () => {
+test('前端紧贴阻挡物时，木条立即在原位抖动', () => {
   const a = new Animator();
   a.update(0);
   a.start(1, 'bump', 'up', 0, () => {});
-  a.update(DURATION.bumpOut + DURATION.bumpBack / 8);
+  a.update(DURATION.bumpBack / 8);
   const shake = a.offsetOf(1).y;
-  assert.ok(Math.abs(shake) > 0.5, `抖动偏移 ${shake} 应明显大于 0`);
+  assert.ok(Math.abs(shake) > 3, `抖动偏移 ${shake} 应明显大于 0`);
+  a.update(DURATION.bumpBack);
+  assert.equal(a.busy, false);
+});
+
+test('传入的时间早于动画开始时间时，偏移保持为 0', () => {
+  const a = new Animator();
+  a.update(100);
+  a.start(1, 'slide-out', 'right', 120, () => {});
+  a.update(0);
+  assert.deepEqual(a.offsetOf(1), { x: 0, y: 0 });
 });

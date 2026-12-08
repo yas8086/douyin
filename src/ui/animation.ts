@@ -19,6 +19,10 @@ interface Motion {
   dir: Dir;
   /** 滑动的像素距离 */
   distance: number;
+  /** 滑动阶段的时长；木条紧贴阻挡物时没有滑动阶段，为 0 */
+  out: number;
+  /** 回弹阶段的时长；滑出动画没有回弹阶段，为 0 */
+  back: number;
   /** 开始时间 */
   start: number;
   /** 动画结束时的回调 */
@@ -47,20 +51,31 @@ export class Animator {
     return [...this.motions.keys()];
   }
 
-  /** 开始一段动画 */
+  /**
+   * 开始一段动画。
+   * 动画从最近一次调用 update 时的时间开始播放，所以调用 start 之前必须先调用过 update。
+   */
   start(id: number, kind: MotionKind, dir: Dir, distance: number, onDone: () => void): void {
-    this.motions.set(id, { kind, dir, distance, start: this.now, onDone });
+    const slideOut = kind === 'slide-out';
+    this.motions.set(id, {
+      kind,
+      dir,
+      distance,
+      out: slideOut ? DURATION.slideOut : distance === 0 ? 0 : DURATION.bumpOut,
+      back: slideOut ? 0 : DURATION.bumpBack,
+      start: this.now,
+      onDone,
+    });
   }
 
-  /** 更新当前时间，结束已播完的动画并触发回调 */
+  /** 更新当前时间，结束已经播完的动画并触发回调 */
   update(now: number): void {
     this.now = now;
     for (const [id, m] of [...this.motions]) {
-      const total = m.kind === 'slide-out' ? DURATION.slideOut : DURATION.bumpOut + DURATION.bumpBack;
-      if (now - m.start >= total) {
-        this.motions.delete(id);
-        m.onDone();
-      }
+      if (now - m.start < m.out + m.back) continue;
+      // 回调里可能对同一根木条开始新的动画，所以只移除当前这段已经播完的动画
+      if (this.motions.get(id) === m) this.motions.delete(id);
+      m.onDone();
     }
   }
 
@@ -68,14 +83,15 @@ export class Animator {
   slideOf(id: number): number {
     const m = this.motions.get(id);
     if (m === undefined) return 0;
-    const t = this.now - m.start;
+    // 时间早于动画开始时间时，按开始时间计算
+    const t = Math.max(this.now - m.start, 0);
     if (m.kind === 'slide-out') {
-      return m.distance * easeOut(Math.min(t / DURATION.slideOut, 1));
+      return m.distance * easeOut(Math.min(t / m.out, 1));
     }
-    if (t < DURATION.bumpOut) {
-      return m.distance * easeOut(t / DURATION.bumpOut);
+    if (t < m.out) {
+      return m.distance * easeOut(t / m.out);
     }
-    const u = Math.min((t - DURATION.bumpOut) / DURATION.bumpBack, 1);
+    const u = Math.min((t - m.out) / m.back, 1);
     // 弹回原位，并在弹回过程中沿抽出方向来回抖动
     const shake = Math.sin(u * Math.PI * 4) * 4 * (1 - u);
     return m.distance * (1 - easeOut(u)) + shake;
