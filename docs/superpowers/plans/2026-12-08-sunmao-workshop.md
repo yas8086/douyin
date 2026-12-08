@@ -2029,7 +2029,8 @@ renderer.draw({
   resultStars: 0,
   bestStars: new Map(),
   unlocked: 1,
-  levelCount: LEVELS.length,
+  levels: LEVELS.map((level) => level.index),
+  busy: false,
 });
 ```
 
