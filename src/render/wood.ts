@@ -124,7 +124,7 @@ export function drawPiece(
   ctx.fillRect(long - 4, 0, 4, short);
   ctx.restore();
 
-  // 靠上一侧的高光
+  // 一侧的高光：横向木条在上方，纵向木条因为画布旋转而落在右侧
   ctx.fillStyle = 'rgba(255, 245, 220, 0.22)';
   roundRectPath(ctx, 4, 3, long - 8, short * 0.3, radius);
   ctx.fill();

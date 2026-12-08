@@ -1655,7 +1655,7 @@ export function drawPiece(
   ctx.fillRect(long - 4, 0, 4, short);
   ctx.restore();
 
-  // 靠上一侧的高光
+  // 一侧的高光：横向木条在上方，纵向木条因为画布旋转而落在右侧
   ctx.fillStyle = 'rgba(255, 245, 220, 0.22)';
   roundRectPath(ctx, 4, 3, long - 8, short * 0.3, radius);
   ctx.fill();
@@ -1706,7 +1706,7 @@ export const LAYOUT = {
   hintY: 472,
   levelBtn: { x: 88, y: 496, w: 184, h: 48 },
   /** 结算面板中央的卡片 */
-  resultCard: { x: 60, y: 160, w: 240, h: 200 },
+  resultCard: { x: 60, y: 144, w: 240, h: 200 },
   nextBtn: { x: 110, y: 292, w: 140, h: 44 },
   /** 关卡按钮的边长 */
   levelCell: 48,
@@ -1838,8 +1838,9 @@ export class Renderer {
   /** 绘制一帧画面 */
   draw(view: ViewState): void {
     const ctx = this.ctx;
-    const scale = this.canvas.width / LOGICAL_W;
-    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    const scaleX = this.canvas.width / LOGICAL_W;
+    const scaleY = this.canvas.height / LOGICAL_H;
+    ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
     ctx.fillStyle = COLOR.paper;
     ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
 
@@ -1879,6 +1880,10 @@ export class Renderer {
     }
     ctx.stroke();
 
+    // 木条只在台面范围内绘制，滑出台面的部分被台面边缘遮挡
+    ctx.save();
+    roundRectPath(ctx, b.x, b.y, b.w, b.h, 8);
+    ctx.clip();
     for (const p of view.pieces) {
       // 已移除、并且不在动画中的木条不再绘制
       if (view.removed.has(p.id) && !view.offsets.has(p.id)) continue;
@@ -1886,11 +1891,12 @@ export class Renderer {
       const off = view.offsets.get(p.id) ?? { x: 0, y: 0 };
       drawPiece(this.ctx, r.x + off.x, r.y + off.y, r.w, r.h, p.pull, this.pieceWood);
     }
+    ctx.restore();
   }
 
   private drawStatus(view: ViewState): void {
     this.drawText(`失误 ${view.mistakes} 次`, 24, LAYOUT.statusY, 16, COLOR.ink, 'left');
-    this.drawStars(336, LAYOUT.statusY, view.stars, 11, 'right');
+    this.drawStars(326, LAYOUT.statusY, view.stars, 22, 'right');
   }
 
   private drawBottom(view: ViewState): void {
@@ -1953,7 +1959,7 @@ export class Renderer {
   private drawStars(cx: number, cy: number, filled: number, spacing: number, align: 'center' | 'right', radius = 10): void {
     for (let i = 0; i < 3; i++) {
       const offset = (i - 1) * spacing;
-      const x = align === 'center' ? cx + offset : cx - (1 - i) * spacing;
+      const x = align === 'center' ? cx + offset : cx - (2 - i) * spacing;
       this.drawStar(x, cy, radius, i < filled);
     }
   }
