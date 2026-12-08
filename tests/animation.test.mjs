@@ -74,3 +74,20 @@ test('传入的时间早于动画开始时间时，偏移保持为 0', () => {
   a.update(0);
   assert.deepEqual(a.offsetOf(1), { x: 0, y: 0 });
 });
+
+test('回调中对同一根木条开始新动画时，新动画不会被误删', () => {
+  const a = new Animator();
+  const calls = [];
+  a.update(0);
+  a.start(1, 'bump', 'up', 0, () => {
+    calls.push('旧');
+    a.start(1, 'slide-out', 'right', 120, () => { calls.push('新'); });
+  });
+  a.update(DURATION.bumpBack);
+  assert.deepEqual(a.activeIds(), [1]);
+  a.update(DURATION.bumpBack + DURATION.slideOut / 2);
+  assert.ok(Math.abs(a.slideOf(1) - 90) < 0.001);
+  a.update(DURATION.bumpBack + DURATION.slideOut);
+  assert.deepEqual(calls, ['旧', '新']);
+  assert.equal(a.busy, false);
+});
