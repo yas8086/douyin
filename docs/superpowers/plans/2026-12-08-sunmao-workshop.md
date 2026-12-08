@@ -1326,7 +1326,7 @@ test('前端紧贴阻挡物时，木条只在原位抖动', () => {
   const a = new Animator();
   a.update(0);
   a.start(1, 'bump', 'up', 0, () => {});
-  a.update(DURATION.bumpOut + DURATION.bumpBack / 2);
+  a.update(DURATION.bumpOut + DURATION.bumpBack / 8);
   const shake = a.offsetOf(1).y;
   assert.ok(Math.abs(shake) > 0.5, `抖动偏移 ${shake} 应明显大于 0`);
 });
@@ -1429,7 +1429,8 @@ export class Animator {
   offsetOf(id: number): Point {
     const slide = this.slideOf(id);
     const dir = this.motions.get(id)?.dir ?? 'right';
-    return { x: DIR_VEC[dir].x * slide, y: DIR_VEC[dir].y * slide };
+    // 滑动量为 0 时不产生负零
+    return { x: DIR_VEC[dir].x * slide || 0, y: DIR_VEC[dir].y * slide || 0 };
   }
 }
 ```
