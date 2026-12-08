@@ -819,29 +819,31 @@ test('原型包含 10 个关卡，序号从 1 到 10', () => {
 });
 
 test('全部关卡数据合法，没有越界也没有重叠', () => {
-  for (const level of LEVELS) {
-    assert.deepEqual(validateLevel(level), [], `关卡 ${level.index}`);
-  }
+  const issues = LEVELS.flatMap((level) => validateLevel(level));
+  assert.deepEqual(issues, []);
 });
 
 test('全部关卡都有解', () => {
-  for (const level of LEVELS) {
-    assert.equal(solve(level).solvable, true, `关卡 ${level.index}`);
-  }
+  const unsolvable = LEVELS.filter((level) => !solve(level).solvable).map((level) => level.index);
+  assert.deepEqual(unsolvable, []);
 });
 
 test('木条数量从 4 根逐步增加到 14 根', () => {
   const counts = LEVELS.map((l) => l.pieces.length);
   assert.deepEqual(counts, [4, 5, 6, 7, 8, 9, 10, 11, 13, 14]);
-  for (let i = 1; i < counts.length; i++) {
-    assert.ok(counts[i] > counts[i - 1], `关卡 ${i + 1} 的木条数应多于关卡 ${i}`);
-  }
 });
 
 test('除第 1 关外，每关开局只有一根木条能直接抽出', () => {
-  for (const level of LEVELS) {
-    const expected = level.index === 1 ? level.pieces.length : 1;
-    assert.equal(solve(level).initialPullable, expected, `关卡 ${level.index}`);
+  const wrong = LEVELS
+    .filter((level) => solve(level).initialPullable !== (level.index === 1 ? level.pieces.length : 1))
+    .map((level) => `关卡 ${level.index} 开局可抽出 ${solve(level).initialPullable} 根`);
+  assert.deepEqual(wrong, []);
+});
+
+test('清空台面所需的轮数随关卡序号不减少', () => {
+  const rounds = LEVELS.map((level) => solve(level).rounds);
+  for (let i = 1; i < rounds.length; i++) {
+    assert.ok(rounds[i] >= rounds[i - 1], `关卡 ${i + 1} 需要 ${rounds[i]} 轮，少于关卡 ${i} 的 ${rounds[i - 1]} 轮`);
   }
 });
 
@@ -849,6 +851,7 @@ test('输出各关卡的难度参考', () => {
   for (const level of LEVELS) {
     const r = solve(level);
     console.log(`关卡 ${level.index}：${level.pieces.length} 根木条，开局可抽出 ${r.initialPullable} 根，共 ${r.rounds} 轮`);
+    assert.ok(r.rounds >= 1 && r.rounds <= level.pieces.length, `关卡 ${level.index} 需要 ${r.rounds} 轮，应在 1 到 ${level.pieces.length} 之间`);
   }
 });
 ```
@@ -866,12 +869,13 @@ Expected: FAIL，错误信息包含 `Cannot find module`，指向 `build/core/le
 import type { LevelDef } from './types.js';
 
 /**
- * 原型的 10 个关卡，难度随序号递增。
+ * 原型的 10 个关卡，木条数量和清空所需的轮数都随序号递增。
  * 坐标 x 为列，y 为行，都从 0 开始。
- * 每关的木条按正确顺序中较早抽出的在前。
+ * 除第 1 关外，每关开局只有一根木条能抽出。
+ * 木条按抽出的先后编号，同一轮抽出的木条编号相邻。
  */
 export const LEVELS: LevelDef[] = [
-  // 第 1 关：4 根木条，全部能直接抽出
+  // 第 1 关：4 根木条，全部能直接抽出，清空需要 1 轮
   {
     index: 1,
     size: 6,
@@ -882,150 +886,150 @@ export const LEVELS: LevelDef[] = [
       { id: 4, x: 0, y: 5, length: 2, horizontal: true, pull: 'right' },
     ],
   },
-  // 第 2 关：5 根木条，顺序为 5 → 3 → 4 → 2 → 1
+  // 第 2 关：5 根木条，清空需要 3 轮
   {
     index: 2,
     size: 6,
     pieces: [
-      { id: 1, x: 0, y: 0, length: 3, horizontal: true, pull: 'right' },
-      { id: 2, x: 4, y: 0, length: 3, horizontal: false, pull: 'down' },
-      { id: 3, x: 1, y: 1, length: 3, horizontal: false, pull: 'down' },
-      { id: 4, x: 2, y: 3, length: 3, horizontal: true, pull: 'left' },
-      { id: 5, x: 0, y: 5, length: 2, horizontal: true, pull: 'right' },
+      { id: 1, x: 5, y: 1, length: 4, horizontal: false, pull: 'down' },
+      { id: 2, x: 1, y: 1, length: 3, horizontal: true, pull: 'right' },
+      { id: 3, x: 2, y: 3, length: 3, horizontal: true, pull: 'right' },
+      { id: 4, x: 1, y: 2, length: 2, horizontal: false, pull: 'up' },
+      { id: 5, x: 3, y: 4, length: 2, horizontal: false, pull: 'up' },
     ],
   },
-  // 第 3 关：6 根木条，顺序为 1 → 2 → 3 → 4 → 5 → 6
+  // 第 3 关：6 根木条，清空需要 4 轮
   {
     index: 3,
     size: 6,
     pieces: [
-      { id: 1, x: 1, y: 5, length: 3, horizontal: true, pull: 'right' },
-      { id: 2, x: 3, y: 1, length: 4, horizontal: false, pull: 'down' },
-      { id: 3, x: 3, y: 0, length: 1, horizontal: false, pull: 'down' },
-      { id: 4, x: 0, y: 0, length: 3, horizontal: true, pull: 'right' },
-      { id: 5, x: 1, y: 1, length: 2, horizontal: false, pull: 'up' },
-      { id: 6, x: 1, y: 3, length: 1, horizontal: false, pull: 'up' },
+      { id: 1, x: 1, y: 3, length: 4, horizontal: true, pull: 'left' },
+      { id: 2, x: 3, y: 4, length: 2, horizontal: false, pull: 'up' },
+      { id: 3, x: 1, y: 4, length: 2, horizontal: true, pull: 'right' },
+      { id: 4, x: 1, y: 5, length: 2, horizontal: true, pull: 'right' },
+      { id: 5, x: 1, y: 1, length: 2, horizontal: false, pull: 'down' },
+      { id: 6, x: 2, y: 1, length: 2, horizontal: false, pull: 'down' },
     ],
   },
-  // 第 4 关：7 根木条，先抽出最下面一行靠右的木条 2，再依次抽出其余木条
+  // 第 4 关：7 根木条，清空需要 5 轮
   {
     index: 4,
     size: 7,
     pieces: [
-      { id: 1, x: 0, y: 6, length: 4, horizontal: true, pull: 'right' },
-      { id: 2, x: 4, y: 6, length: 3, horizontal: true, pull: 'right' },
-      { id: 3, x: 1, y: 2, length: 3, horizontal: false, pull: 'down' },
-      { id: 4, x: 0, y: 3, length: 1, horizontal: true, pull: 'right' },
-      { id: 5, x: 0, y: 4, length: 2, horizontal: false, pull: 'up' },
-      { id: 6, x: 5, y: 2, length: 3, horizontal: false, pull: 'down' },
-      { id: 7, x: 3, y: 3, length: 1, horizontal: true, pull: 'right' },
+      { id: 1, x: 5, y: 2, length: 4, horizontal: false, pull: 'up' },
+      { id: 2, x: 1, y: 4, length: 4, horizontal: true, pull: 'right' },
+      { id: 3, x: 1, y: 5, length: 4, horizontal: true, pull: 'right' },
+      { id: 4, x: 4, y: 1, length: 3, horizontal: false, pull: 'down' },
+      { id: 5, x: 3, y: 1, length: 3, horizontal: false, pull: 'down' },
+      { id: 6, x: 1, y: 3, length: 2, horizontal: true, pull: 'right' },
+      { id: 7, x: 2, y: 1, length: 2, horizontal: false, pull: 'down' },
     ],
   },
-  // 第 5 关：8 根木条，在第 4 关的基础上加入木条 8，左侧的木条 4 要等木条 7 抽出后才能抽出
+  // 第 5 关：8 根木条，清空需要 6 轮
   {
     index: 5,
     size: 7,
     pieces: [
-      { id: 1, x: 0, y: 6, length: 4, horizontal: true, pull: 'right' },
-      { id: 2, x: 4, y: 6, length: 3, horizontal: true, pull: 'right' },
-      { id: 3, x: 1, y: 2, length: 3, horizontal: false, pull: 'down' },
-      { id: 4, x: 0, y: 3, length: 1, horizontal: true, pull: 'right' },
-      { id: 5, x: 0, y: 4, length: 2, horizontal: false, pull: 'up' },
-      { id: 6, x: 5, y: 2, length: 3, horizontal: false, pull: 'down' },
-      { id: 7, x: 3, y: 3, length: 1, horizontal: true, pull: 'right' },
-      { id: 8, x: 2, y: 3, length: 1, horizontal: true, pull: 'right' },
+      { id: 1, x: 1, y: 3, length: 4, horizontal: true, pull: 'right' },
+      { id: 2, x: 2, y: 4, length: 3, horizontal: false, pull: 'up' },
+      { id: 3, x: 1, y: 4, length: 3, horizontal: false, pull: 'up' },
+      { id: 4, x: 3, y: 4, length: 3, horizontal: true, pull: 'left' },
+      { id: 5, x: 3, y: 5, length: 2, horizontal: false, pull: 'up' },
+      { id: 6, x: 4, y: 5, length: 2, horizontal: true, pull: 'left' },
+      { id: 7, x: 4, y: 6, length: 2, horizontal: true, pull: 'left' },
+      { id: 8, x: 4, y: 0, length: 3, horizontal: false, pull: 'down' },
     ],
   },
-  // 第 6 关：9 根木条，在第 5 关的基础上加入木条 9，它要等木条 7 抽出后才能抽出
+  // 第 6 关：9 根木条，清空需要 7 轮
   {
     index: 6,
     size: 7,
     pieces: [
-      { id: 1, x: 0, y: 6, length: 4, horizontal: true, pull: 'right' },
-      { id: 2, x: 4, y: 6, length: 3, horizontal: true, pull: 'right' },
-      { id: 3, x: 1, y: 2, length: 3, horizontal: false, pull: 'down' },
-      { id: 4, x: 0, y: 3, length: 1, horizontal: true, pull: 'right' },
-      { id: 5, x: 0, y: 4, length: 2, horizontal: false, pull: 'up' },
-      { id: 6, x: 5, y: 2, length: 3, horizontal: false, pull: 'down' },
-      { id: 7, x: 3, y: 3, length: 1, horizontal: true, pull: 'right' },
-      { id: 8, x: 2, y: 3, length: 1, horizontal: true, pull: 'right' },
-      { id: 9, x: 3, y: 0, length: 3, horizontal: false, pull: 'down' },
+      { id: 1, x: 1, y: 3, length: 4, horizontal: false, pull: 'down' },
+      { id: 2, x: 2, y: 6, length: 4, horizontal: true, pull: 'left' },
+      { id: 3, x: 2, y: 5, length: 4, horizontal: true, pull: 'left' },
+      { id: 4, x: 2, y: 1, length: 4, horizontal: false, pull: 'down' },
+      { id: 5, x: 3, y: 4, length: 3, horizontal: true, pull: 'left' },
+      { id: 6, x: 3, y: 1, length: 3, horizontal: false, pull: 'down' },
+      { id: 7, x: 4, y: 3, length: 2, horizontal: true, pull: 'left' },
+      { id: 8, x: 4, y: 1, length: 2, horizontal: false, pull: 'down' },
+      { id: 9, x: 5, y: 1, length: 2, horizontal: false, pull: 'down' },
     ],
   },
-  // 第 7 关：10 根木条，在第 6 关的基础上加入木条 10，它要等木条 9 抽出后才能抽出
+  // 第 7 关：10 根木条，清空需要 8 轮
   {
     index: 7,
     size: 7,
     pieces: [
-      { id: 1, x: 0, y: 6, length: 4, horizontal: true, pull: 'right' },
-      { id: 2, x: 4, y: 6, length: 3, horizontal: true, pull: 'right' },
-      { id: 3, x: 1, y: 2, length: 3, horizontal: false, pull: 'down' },
-      { id: 4, x: 0, y: 3, length: 1, horizontal: true, pull: 'right' },
-      { id: 5, x: 0, y: 4, length: 2, horizontal: false, pull: 'up' },
-      { id: 6, x: 5, y: 2, length: 3, horizontal: false, pull: 'down' },
-      { id: 7, x: 3, y: 3, length: 1, horizontal: true, pull: 'right' },
-      { id: 8, x: 2, y: 3, length: 1, horizontal: true, pull: 'right' },
-      { id: 9, x: 3, y: 0, length: 3, horizontal: false, pull: 'down' },
-      { id: 10, x: 4, y: 0, length: 3, horizontal: true, pull: 'left' },
+      { id: 1, x: 2, y: 1, length: 4, horizontal: true, pull: 'right' },
+      { id: 2, x: 5, y: 2, length: 4, horizontal: false, pull: 'up' },
+      { id: 3, x: 1, y: 2, length: 4, horizontal: true, pull: 'right' },
+      { id: 4, x: 4, y: 3, length: 4, horizontal: false, pull: 'up' },
+      { id: 5, x: 3, y: 3, length: 4, horizontal: false, pull: 'up' },
+      { id: 6, x: 0, y: 3, length: 3, horizontal: true, pull: 'right' },
+      { id: 7, x: 0, y: 4, length: 3, horizontal: true, pull: 'right' },
+      { id: 8, x: 2, y: 5, length: 2, horizontal: false, pull: 'up' },
+      { id: 9, x: 0, y: 5, length: 2, horizontal: true, pull: 'right' },
+      { id: 10, x: 1, y: 0, length: 2, horizontal: false, pull: 'down' },
     ],
   },
-  // 第 8 关：11 根木条，8×8 网格
+  // 第 8 关：11 根木条，8×8 网格，清空需要 9 轮
   {
     index: 8,
     size: 8,
     pieces: [
-      { id: 1, x: 0, y: 0, length: 4, horizontal: false, pull: 'down' },
-      { id: 2, x: 0, y: 5, length: 3, horizontal: true, pull: 'right' },
-      { id: 3, x: 4, y: 2, length: 4, horizontal: false, pull: 'down' },
-      { id: 4, x: 3, y: 7, length: 3, horizontal: true, pull: 'right' },
-      { id: 5, x: 6, y: 4, length: 4, horizontal: false, pull: 'up' },
-      { id: 6, x: 4, y: 0, length: 3, horizontal: true, pull: 'right' },
-      { id: 7, x: 1, y: 2, length: 3, horizontal: true, pull: 'right' },
-      { id: 8, x: 1, y: 3, length: 2, horizontal: false, pull: 'up' },
-      { id: 9, x: 2, y: 4, length: 2, horizontal: true, pull: 'right' },
-      { id: 10, x: 2, y: 6, length: 1, horizontal: false, pull: 'up' },
-      { id: 11, x: 5, y: 4, length: 1, horizontal: true, pull: 'right' },
+      { id: 1, x: 3, y: 6, length: 4, horizontal: true, pull: 'right' },
+      { id: 2, x: 3, y: 2, length: 4, horizontal: false, pull: 'down' },
+      { id: 3, x: 4, y: 5, length: 4, horizontal: true, pull: 'left' },
+      { id: 4, x: 4, y: 2, length: 3, horizontal: false, pull: 'down' },
+      { id: 5, x: 5, y: 1, length: 4, horizontal: false, pull: 'down' },
+      { id: 6, x: 1, y: 1, length: 4, horizontal: true, pull: 'right' },
+      { id: 7, x: 2, y: 2, length: 3, horizontal: false, pull: 'up' },
+      { id: 8, x: 6, y: 4, length: 2, horizontal: true, pull: 'left' },
+      { id: 9, x: 6, y: 2, length: 2, horizontal: false, pull: 'down' },
+      { id: 10, x: 0, y: 2, length: 2, horizontal: true, pull: 'right' },
+      { id: 11, x: 0, y: 3, length: 2, horizontal: true, pull: 'right' },
     ],
   },
-  // 第 9 关：13 根木条，在第 8 关的基础上加入木条 12 和 13，顺序为 12 → 6 和 13 → 5
+  // 第 9 关：13 根木条，清空需要 10 轮
   {
     index: 9,
     size: 8,
     pieces: [
-      { id: 1, x: 0, y: 0, length: 4, horizontal: false, pull: 'down' },
-      { id: 2, x: 0, y: 5, length: 3, horizontal: true, pull: 'right' },
-      { id: 3, x: 4, y: 2, length: 4, horizontal: false, pull: 'down' },
-      { id: 4, x: 3, y: 7, length: 3, horizontal: true, pull: 'right' },
-      { id: 5, x: 6, y: 4, length: 4, horizontal: false, pull: 'up' },
-      { id: 6, x: 4, y: 0, length: 3, horizontal: true, pull: 'right' },
-      { id: 7, x: 1, y: 2, length: 3, horizontal: true, pull: 'right' },
-      { id: 8, x: 1, y: 3, length: 2, horizontal: false, pull: 'up' },
-      { id: 9, x: 2, y: 4, length: 2, horizontal: true, pull: 'right' },
-      { id: 10, x: 2, y: 6, length: 1, horizontal: false, pull: 'up' },
-      { id: 11, x: 5, y: 4, length: 1, horizontal: true, pull: 'right' },
-      { id: 12, x: 7, y: 0, length: 3, horizontal: false, pull: 'down' },
-      { id: 13, x: 6, y: 1, length: 1, horizontal: true, pull: 'right' },
+      { id: 1, x: 1, y: 0, length: 4, horizontal: false, pull: 'up' },
+      { id: 2, x: 2, y: 1, length: 4, horizontal: true, pull: 'left' },
+      { id: 3, x: 2, y: 0, length: 4, horizontal: true, pull: 'left' },
+      { id: 4, x: 2, y: 2, length: 4, horizontal: false, pull: 'up' },
+      { id: 5, x: 3, y: 2, length: 4, horizontal: true, pull: 'left' },
+      { id: 6, x: 3, y: 3, length: 4, horizontal: true, pull: 'left' },
+      { id: 7, x: 3, y: 4, length: 3, horizontal: false, pull: 'up' },
+      { id: 8, x: 4, y: 4, length: 4, horizontal: true, pull: 'left' },
+      { id: 9, x: 4, y: 5, length: 2, horizontal: false, pull: 'up' },
+      { id: 10, x: 5, y: 5, length: 3, horizontal: true, pull: 'left' },
+      { id: 11, x: 7, y: 0, length: 4, horizontal: false, pull: 'down' },
+      { id: 12, x: 5, y: 6, length: 2, horizontal: false, pull: 'up' },
+      { id: 13, x: 1, y: 6, length: 2, horizontal: true, pull: 'right' },
     ],
   },
-  // 第 10 关：14 根木条，在第 9 关的基础上加入木条 14，它要等木条 1 抽出后才能抽出
+  // 第 10 关：14 根木条，清空需要 11 轮
   {
     index: 10,
     size: 8,
     pieces: [
-      { id: 1, x: 0, y: 0, length: 4, horizontal: false, pull: 'down' },
-      { id: 2, x: 0, y: 5, length: 3, horizontal: true, pull: 'right' },
-      { id: 3, x: 4, y: 2, length: 4, horizontal: false, pull: 'down' },
-      { id: 4, x: 3, y: 7, length: 3, horizontal: true, pull: 'right' },
-      { id: 5, x: 6, y: 4, length: 4, horizontal: false, pull: 'up' },
-      { id: 6, x: 4, y: 0, length: 3, horizontal: true, pull: 'right' },
-      { id: 7, x: 1, y: 2, length: 3, horizontal: true, pull: 'right' },
-      { id: 8, x: 1, y: 3, length: 2, horizontal: false, pull: 'up' },
-      { id: 9, x: 2, y: 4, length: 2, horizontal: true, pull: 'right' },
-      { id: 10, x: 2, y: 6, length: 1, horizontal: false, pull: 'up' },
-      { id: 11, x: 5, y: 4, length: 1, horizontal: true, pull: 'right' },
-      { id: 12, x: 7, y: 0, length: 3, horizontal: false, pull: 'down' },
-      { id: 13, x: 6, y: 1, length: 1, horizontal: true, pull: 'right' },
-      { id: 14, x: 1, y: 0, length: 2, horizontal: true, pull: 'left' },
+      { id: 1, x: 3, y: 5, length: 3, horizontal: false, pull: 'down' },
+      { id: 2, x: 4, y: 6, length: 4, horizontal: true, pull: 'left' },
+      { id: 3, x: 4, y: 5, length: 4, horizontal: true, pull: 'left' },
+      { id: 4, x: 4, y: 7, length: 4, horizontal: true, pull: 'left' },
+      { id: 5, x: 7, y: 1, length: 4, horizontal: false, pull: 'down' },
+      { id: 6, x: 6, y: 1, length: 4, horizontal: false, pull: 'down' },
+      { id: 7, x: 3, y: 4, length: 3, horizontal: true, pull: 'right' },
+      { id: 8, x: 5, y: 0, length: 4, horizontal: false, pull: 'down' },
+      { id: 9, x: 1, y: 3, length: 4, horizontal: true, pull: 'right' },
+      { id: 10, x: 4, y: 0, length: 3, horizontal: false, pull: 'down' },
+      { id: 11, x: 0, y: 2, length: 4, horizontal: true, pull: 'right' },
+      { id: 12, x: 3, y: 0, length: 2, horizontal: false, pull: 'down' },
+      { id: 13, x: 0, y: 1, length: 3, horizontal: true, pull: 'right' },
+      { id: 14, x: 0, y: 3, length: 2, horizontal: false, pull: 'up' },
     ],
   },
 ];
@@ -1034,7 +1038,7 @@ export const LEVELS: LevelDef[] = [
 - [ ] **Step 4: 运行测试，确认通过**
 
 Run: `npm test`
-Expected: 输出包含 `# tests 34`、`# pass 34`、`# fail 0`。测试会输出 10 行难度参考，例如 `关卡 10：14 根木条，开局可抽出 1 根，共 9 轮`。
+Expected: 输出包含 `# tests 35`、`# pass 35`、`# fail 0`。测试会输出 10 行难度参考，例如 `关卡 10：14 根木条，开局可抽出 1 根，共 11 轮`。
 
 - [ ] **Step 5: 提交**
 
@@ -1190,7 +1194,7 @@ export function browserStorage(): KeyValueStorage | null {
 - [ ] **Step 4: 运行测试，确认通过**
 
 Run: `npm test`
-Expected: 输出包含 `# tests 40`、`# pass 40`、`# fail 0`。
+Expected: 输出包含 `# tests 41`、`# pass 41`、`# fail 0`。
 
 - [ ] **Step 5: 提交**
 
@@ -1391,7 +1395,7 @@ export class Animator {
 - [ ] **Step 4: 运行测试，确认通过**
 
 Run: `npm test`
-Expected: 输出包含 `# tests 45`、`# pass 45`、`# fail 0`。
+Expected: 输出包含 `# tests 46`、`# pass 46`、`# fail 0`。
 
 - [ ] **Step 5: 提交**
 
@@ -2191,7 +2195,7 @@ requestAnimationFrame(frame);
 - [ ] **Step 3: 编译并运行测试**
 
 Run: `npm test`
-Expected: 输出包含 `# tests 45`、`# pass 45`、`# fail 0`。
+Expected: 输出包含 `# tests 46`、`# pass 46`、`# fail 0`。
 
 - [ ] **Step 4: 启动本地服务**
 
@@ -2205,9 +2209,9 @@ Expected: 终端显示 `Serving HTTP on 0.0.0.0 port 8000`。保持服务运行�
 1. 第 1 关：依次点击 4 根木条，每根木条都沿箭头方向滑出台面并消失。
 2. 台面清空后出现结算面板，面板显示“拆解完成”、三颗金色的星和“下一关”按钮。
 3. 点击“下一关”进入第 2 关，台面上有 5 根木条，状态栏的失误次数为 0。
-4. 第 2 关：点击最上面一行、靠右侧的那根纵向木条。它向下滑动一段后弹回原位并抖动，失误次数变为 1，状态栏右侧变为两颗金色的星。
+4. 第 2 关：点击上面那根横向的三格木条（从上往下数第 2 行，从左往右数第 2 列到第 4 列）。它向右滑动一格后弹回原位并抖动，失误次数变为 1，状态栏右侧变为两颗金色的星。
 5. 动画播放期间连续点击其他木条，木条不会产生新的移动，失误次数不会增加。
-6. 第 2 关：点击最下面一行、靠左侧的横向两格木条，它向右滑出台面，“撤销”按钮变为可用。
+6. 第 2 关：点击最右边一列的纵向四格木条（从上往下数第 2 行到第 5 行），它向下滑出台面，“撤销”按钮变为可用。
 7. 点击“撤销”，刚才抽出的木条回到原位。
 8. 点击“重开”，本关恢复到 5 根木条的初始布局，失误次数变为 0。
 9. 点击“选择关卡”，台面区域显示关卡列表面板，列出 1 到 10 关；第 1 关显示三颗金星，第 2 关显示空星，第 3 关及之后的关卡是灰色的不可选状态。
@@ -2240,7 +2244,7 @@ git commit -m "接入点击交互，串联完整的游戏流程"
 - [ ] **Step 1: 运行全部测试**
 
 Run: `npm test`
-Expected: 输出包含 `# tests 45`、`# pass 45`、`# fail 0`。
+Expected: 输出包含 `# tests 46`、`# pass 46`、`# fail 0`。
 
 - [ ] **Step 2: 启动本地服务**
 
@@ -2268,7 +2272,7 @@ Expected: 10 关全部可以通关；第 10 关通关后，结算面板的按钮
 
 - [ ] **Step 4: 检查失误与星级的对应关系**
 
-选择第 1 关，先故意点击一根会被挡住的木条，使失误次数变为 1，然后抽出全部木条。
+选择第 2 关，先故意点击一根会被挡住的木条，例如从上往下数第 4 行中间的横向三格木条（从左往右数第 3 列到第 5 列），它只在原位抖动，使失误次数变为 1，然后抽出全部木条。
 Expected: 状态栏先显示“失误 0 次”和三颗金星；点击被挡住的木条后显示“失误 1 次”和两颗金星；通关后结算面板显示两颗金星。
 
 - [ ] **Step 5: 检查存档**
