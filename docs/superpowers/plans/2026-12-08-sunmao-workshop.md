@@ -1079,7 +1079,15 @@ function memoryStorage() {
   const data = new Map();
   return {
     getItem: (key) => (data.has(key) ? data.get(key) : null),
-    setItem: (key, value) => data.set(key, String(value)),
+    setItem: (key, value) => data.set(String(key), String(value)),
+  };
+}
+
+/** 调用时会抛出错误的存储替身 */
+function brokenStorage() {
+  return {
+    getItem: () => { throw new Error('存储不可用'); },
+    setItem: () => { throw new Error('存储不可用'); },
   };
 }
 
@@ -1113,6 +1121,36 @@ test('星级超出范围的条目会被丢弃', () => {
 
 test('存储不可用时保存不会报错', () => {
   assert.doesNotThrow(() => saveProgress(null, { stars: { 1: 1 } }));
+});
+
+test('读取时存储抛出错误，按没有进度处理', () => {
+  assert.deepEqual(loadProgress(brokenStorage()), { stars: {} });
+});
+
+test('保存时存储抛出错误，不会向外抛出', () => {
+  assert.doesNotThrow(() => saveProgress(brokenStorage(), { stars: { 1: 1 } }));
+});
+
+test('关卡序号不是正整数的条目会被丢弃', () => {
+  const s = memoryStorage();
+  s.setItem(STORAGE_KEY, JSON.stringify({ stars: { abc: 2, 0: 3, '1.5': 2, '-1': 1, '01': 3, 2: 2 } }));
+  assert.deepEqual(loadProgress(s), { stars: { 2: 2 } });
+});
+
+test('星级不是 1 到 3 的整数时，条目会被丢弃', () => {
+  const s = memoryStorage();
+  s.setItem(STORAGE_KEY, JSON.stringify({ stars: { 1: 1.5, 2: 0, 3: -1, 4: 3 } }));
+  assert.deepEqual(loadProgress(s), { stars: { 4: 3 } });
+});
+
+test('stars 不是对象或者存档内容不是对象时，按没有进度处理', () => {
+  const s = memoryStorage();
+  s.setItem(STORAGE_KEY, JSON.stringify({ stars: [3, 3, 3] }));
+  assert.deepEqual(loadProgress(s), { stars: {} });
+  s.setItem(STORAGE_KEY, JSON.stringify({ stars: null }));
+  assert.deepEqual(loadProgress(s), { stars: {} });
+  s.setItem(STORAGE_KEY, JSON.stringify(null));
+  assert.deepEqual(loadProgress(s), { stars: {} });
 });
 ```
 
@@ -1155,13 +1193,17 @@ export function loadProgress(storage: KeyValueStorage | null): Progress {
 
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== 'object' || parsed === null || !('stars' in parsed)) return empty;
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed) || !('stars' in parsed)) {
+      return empty;
+    }
     const stars: unknown = (parsed as { stars: unknown }).stars;
-    if (typeof stars !== 'object' || stars === null) return empty;
+    if (typeof stars !== 'object' || stars === null || Array.isArray(stars)) return empty;
 
     const result: Record<number, number> = {};
     for (const [key, value] of Object.entries(stars as Record<string, unknown>)) {
-      if (typeof value === 'number' && value >= 1 && value <= 3) {
+      // 只保留关卡序号是正整数、星级是 1 到 3 的整数的条目
+      if (!/^[1-9]\d*$/.test(key)) continue;
+      if (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 3) {
         result[Number(key)] = value;
       }
     }
@@ -1194,7 +1236,7 @@ export function browserStorage(): KeyValueStorage | null {
 - [ ] **Step 4: 运行测试，确认通过**
 
 Run: `npm test`
-Expected: 输出包含 `# tests 41`、`# pass 41`、`# fail 0`。
+Expected: 输出包含 `# tests 46`、`# pass 46`、`# fail 0`。
 
 - [ ] **Step 5: 提交**
 
@@ -1395,7 +1437,7 @@ export class Animator {
 - [ ] **Step 4: 运行测试，确认通过**
 
 Run: `npm test`
-Expected: 输出包含 `# tests 46`、`# pass 46`、`# fail 0`。
+Expected: 输出包含 `# tests 51`、`# pass 51`、`# fail 0`。
 
 - [ ] **Step 5: 提交**
 
@@ -2195,7 +2237,7 @@ requestAnimationFrame(frame);
 - [ ] **Step 3: 编译并运行测试**
 
 Run: `npm test`
-Expected: 输出包含 `# tests 46`、`# pass 46`、`# fail 0`。
+Expected: 输出包含 `# tests 51`、`# pass 51`、`# fail 0`。
 
 - [ ] **Step 4: 启动本地服务**
 
@@ -2244,7 +2286,7 @@ git commit -m "接入点击交互，串联完整的游戏流程"
 - [ ] **Step 1: 运行全部测试**
 
 Run: `npm test`
-Expected: 输出包含 `# tests 46`、`# pass 46`、`# fail 0`。
+Expected: 输出包含 `# tests 51`、`# pass 51`、`# fail 0`。
 
 - [ ] **Step 2: 启动本地服务**
 

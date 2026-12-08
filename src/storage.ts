@@ -27,13 +27,17 @@ export function loadProgress(storage: KeyValueStorage | null): Progress {
 
   try {
     const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== 'object' || parsed === null || !('stars' in parsed)) return empty;
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed) || !('stars' in parsed)) {
+      return empty;
+    }
     const stars: unknown = (parsed as { stars: unknown }).stars;
-    if (typeof stars !== 'object' || stars === null) return empty;
+    if (typeof stars !== 'object' || stars === null || Array.isArray(stars)) return empty;
 
     const result: Record<number, number> = {};
     for (const [key, value] of Object.entries(stars as Record<string, unknown>)) {
-      if (typeof value === 'number' && value >= 1 && value <= 3) {
+      // 只保留关卡序号是正整数、星级是 1 到 3 的整数的条目
+      if (!/^[1-9]\d*$/.test(key)) continue;
+      if (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 3) {
         result[Number(key)] = value;
       }
     }
