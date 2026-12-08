@@ -1,24 +1,170 @@
-import { Board } from './core/board.js';
+import { Board, starsFor } from './core/board.js';
 import { LEVELS } from './core/levels.js';
-import { Renderer } from './render/renderer.js';
+import { solve, validateLevel } from './core/solver.js';
+import { LAYOUT, LOGICAL_W, Renderer, hit, levelButtonRect, type Panel, type ViewState } from './render/renderer.js';
+import { browserStorage, loadProgress, saveProgress, type Progress } from './storage.js';
+import { Animator } from './ui/animation.js';
+import { bindPointer } from './ui/input.js';
+import type { Point } from './core/types.js';
+
+/** 跳过数据有误的关卡，并说明原因 */
+function loadableLevels() {
+  return LEVELS.filter((level) => {
+    const issues = validateLevel(level);
+    if (issues.length === 0 && !solve(level).solvable) {
+      issues.push(`关卡 ${level.index}：无解`);
+    }
+    if (issues.length > 0) {
+      console.warn('已跳过这一关', issues);
+      return false;
+    }
+    return true;
+  });
+}
 
 const canvas = document.querySelector<HTMLCanvasElement>('#game');
 if (canvas === null) throw new Error('找不到画布');
 
-const board = new Board(LEVELS[0]);
+const storage = browserStorage();
+const levels = loadableLevels();
+if (levels.length === 0) throw new Error('没有可以游玩的关卡');
+
+let current = 0;
+let board = new Board(levels[0]);
+let mistakes = 0;
+let panel: Panel = 'none';
+let resultStars = 0;
+let progress: Progress = loadProgress(storage);
+
+const animator = new Animator();
 const renderer = new Renderer(canvas);
-renderer.draw({
-  levelIndex: LEVELS[0].index,
-  size: board.size,
-  pieces: board.pieces,
-  removed: new Set(),
-  offsets: new Map(),
-  mistakes: 0,
-  stars: 3,
-  undoEnabled: false,
-  panel: 'none',
-  resultStars: 0,
-  bestStars: new Map(),
-  unlocked: 1,
-  levelCount: LEVELS.length,
-});
+
+/** 可以进入的最大关卡序号：已通关的最后一关的下一关 */
+function unlockedIndex(): number {
+  let lastCleared = 0;
+  for (const key of Object.keys(progress.stars)) {
+    lastCleared = Math.max(lastCleared, Number(key));
+  }
+  return Math.min(lastCleared + 1, levels.length);
+}
+
+/** 进入指定序号的关卡，序号从 1 开始 */
+function enterLevel(index: number): void {
+  current = index - 1;
+  board = new Board(levels[current]);
+  mistakes = 0;
+  resultStars = 0;
+  panel = 'none';
+}
+
+/** 木条滑出的动画结束后，检查本关是否完成 */
+function afterPull(): void {
+  if (!board.isClear()) return;
+  resultStars = starsFor(mistakes);
+  const index = levels[current].index;
+  const best = Math.max(progress.stars[index] ?? 0, resultStars);
+  progress = { stars: { ...progress.stars, [index]: best } };
+  saveProgress(storage, progress);
+  panel = 'result';
+}
+
+/** 汇总当前状态，供绘制使用 */
+function buildView(): ViewState {
+  const offsets = new Map<number, Point>();
+  for (const id of animator.activeIds()) {
+    offsets.set(id, animator.offsetOf(id));
+  }
+  const bestStars = new Map<number, number>();
+  for (const [key, value] of Object.entries(progress.stars)) {
+    bestStars.set(Number(key), value);
+  }
+  return {
+    levelIndex: levels[current].index,
+    size: board.size,
+    pieces: board.pieces,
+    removed: board.removedIds,
+    offsets,
+    mistakes,
+    stars: starsFor(mistakes),
+    undoEnabled: panel === 'none' && !animator.busy && !board.isInitial(),
+    panel,
+    resultStars,
+    bestStars,
+    unlocked: unlockedIndex(),
+    levelCount: levels.length,
+  };
+}
+
+/** 处理一次点击 */
+function onPointer(p: Point): void {
+  if (panel === 'result') {
+    if (hit(LAYOUT.nextBtn, p)) {
+      if (current + 1 < levels.length) {
+        enterLevel(levels[current + 1].index);
+      } else {
+        panel = 'levels';
+      }
+    }
+    return;
+  }
+
+  if (panel === 'levels') {
+    if (hit(LAYOUT.levelBtn, p)) {
+      panel = 'none';
+      return;
+    }
+    for (const level of levels) {
+      if (level.index <= unlockedIndex() && hit(levelButtonRect(level.index), p)) {
+        enterLevel(level.index);
+        return;
+      }
+    }
+    return;
+  }
+
+  if (hit(LAYOUT.undoBtn, p)) {
+    if (!animator.busy) board.undo();
+    return;
+  }
+
+  if (hit(LAYOUT.restartBtn, p)) {
+    if (!animator.busy) {
+      board.reset();
+      mistakes = 0;
+    }
+    return;
+  }
+
+  if (hit(LAYOUT.levelBtn, p)) {
+    panel = 'levels';
+    return;
+  }
+
+  if (animator.busy) return;
+
+  const cell = LAYOUT.board.w / board.size;
+  const col = Math.floor((p.x - LAYOUT.board.x) / cell);
+  const row = Math.floor((p.y - LAYOUT.board.y) / cell);
+  if (col < 0 || col >= board.size || row < 0 || row >= board.size) return;
+  const piece = board.pieceAt(col, row);
+  if (piece === null) return;
+
+  const result = board.pullResult(piece.id);
+  const distance = result.slide * cell;
+  if (result.ok) {
+    board.remove(piece.id);
+    animator.start(piece.id, 'slide-out', piece.pull, distance, afterPull);
+  } else {
+    mistakes++;
+    animator.start(piece.id, 'bump', piece.pull, distance, () => {});
+  }
+}
+
+function frame(now: number): void {
+  animator.update(now);
+  renderer.draw(buildView());
+  requestAnimationFrame(frame);
+}
+
+bindPointer(canvas, LOGICAL_W, onPointer);
+requestAnimationFrame(frame);
