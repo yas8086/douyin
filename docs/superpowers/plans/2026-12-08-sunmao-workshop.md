@@ -309,7 +309,7 @@ test('木条自身占据的格子不构成阻挡', () => {
 test('不在滑动路径上的木条不构成阻挡', () => {
   const b = new Board(level(6, [
     { x: 0, y: 2, length: 2, horizontal: true, pull: 'right' }, // 路径在第 2 行
-    { x: 4, y: 3, length: 1, horizontal: true, pull: 'up' }, // 位于第 3 行
+    { x: 4, y: 3, length: 1, horizontal: false, pull: 'up' }, // 位于第 3 行
   ]));
   assert.deepEqual(b.pullResult(1), { ok: true, slide: 6 });
 });
@@ -317,7 +317,7 @@ test('不在滑动路径上的木条不构成阻挡', () => {
 test('路径上有木条时被挡住，滑到阻挡物的前一格', () => {
   const b = new Board(level(6, [
     { x: 0, y: 0, length: 2, horizontal: true, pull: 'right' }, // 前端在 x=1
-    { x: 4, y: 0, length: 1, horizontal: true, pull: 'up' }, // 阻挡物在 x=4
+    { x: 4, y: 0, length: 1, horizontal: false, pull: 'up' }, // 阻挡物在 x=4
   ]));
   assert.deepEqual(b.pullResult(1), { ok: false, slide: 2 }); // 前端停在 x=3
 });
@@ -325,7 +325,7 @@ test('路径上有木条时被挡住，滑到阻挡物的前一格', () => {
 test('前端紧贴阻挡物时滑动格数为 0', () => {
   const b = new Board(level(6, [
     { x: 0, y: 0, length: 2, horizontal: true, pull: 'right' }, // 前端在 x=1
-    { x: 2, y: 0, length: 1, horizontal: true, pull: 'up' }, // 阻挡物在 x=2
+    { x: 2, y: 0, length: 1, horizontal: false, pull: 'up' }, // 阻挡物在 x=2
   ]));
   assert.deepEqual(b.pullResult(1), { ok: false, slide: 0 });
 });
@@ -333,7 +333,7 @@ test('前端紧贴阻挡物时滑动格数为 0', () => {
 test('移除阻挡物后木条可以抽出', () => {
   const b = new Board(level(6, [
     { x: 0, y: 0, length: 2, horizontal: true, pull: 'right' },
-    { x: 4, y: 0, length: 1, horizontal: true, pull: 'up' },
+    { x: 4, y: 0, length: 1, horizontal: false, pull: 'up' },
   ]));
   assert.equal(b.remove(2), true);
   assert.deepEqual(b.pullResult(1), { ok: true, slide: 6 });
@@ -342,7 +342,7 @@ test('移除阻挡物后木条可以抽出', () => {
 test('被挡住的木条无法移除', () => {
   const b = new Board(level(6, [
     { x: 0, y: 0, length: 2, horizontal: true, pull: 'right' },
-    { x: 2, y: 0, length: 1, horizontal: true, pull: 'up' },
+    { x: 2, y: 0, length: 1, horizontal: false, pull: 'up' },
   ]));
   assert.equal(b.remove(1), false);
   assert.equal(b.isRemoved(1), false);
@@ -351,7 +351,7 @@ test('被挡住的木条无法移除', () => {
 test('撤销把最近一次移除的木条放回原位，并恢复它构成的阻挡', () => {
   const b = new Board(level(6, [
     { x: 0, y: 0, length: 2, horizontal: true, pull: 'right' },
-    { x: 4, y: 0, length: 1, horizontal: true, pull: 'up' },
+    { x: 4, y: 0, length: 1, horizontal: false, pull: 'up' },
   ]));
   b.remove(2);
   b.remove(1);
@@ -368,7 +368,7 @@ test('撤销把最近一次移除的木条放回原位，并恢复它构成的�
 test('重开后恢复初始布局', () => {
   const b = new Board(level(6, [
     { x: 0, y: 0, length: 2, horizontal: true, pull: 'right' },
-    { x: 4, y: 0, length: 1, horizontal: true, pull: 'up' },
+    { x: 4, y: 0, length: 1, horizontal: false, pull: 'up' },
   ]));
   b.remove(2);
   b.remove(1);
@@ -394,6 +394,43 @@ test('星级按失误次数计算', () => {
   assert.equal(starsFor(2), 2);
   assert.equal(starsFor(3), 1);
   assert.equal(starsFor(9), 1);
+});
+
+test('向左抽出的木条路径畅通时可以抽出', () => {
+  const b = new Board(level(6, [{ x: 1, y: 1, length: 3, horizontal: true, pull: 'left' }]));
+  assert.deepEqual(b.pullResult(1), { ok: true, slide: 4 });
+});
+
+test('向下抽出的木条路径畅通时可以抽出', () => {
+  const b = new Board(level(6, [{ x: 1, y: 1, length: 3, horizontal: false, pull: 'down' }]));
+  assert.deepEqual(b.pullResult(1), { ok: true, slide: 5 });
+});
+
+test('向左和向下抽出被挡住时，滑到阻挡物的前一格', () => {
+  const b = new Board(level(6, [
+    { x: 3, y: 2, length: 2, horizontal: true, pull: 'left' },
+    { x: 1, y: 2, length: 1, horizontal: true, pull: 'left' },
+    { x: 2, y: 0, length: 2, horizontal: false, pull: 'down' },
+    { x: 2, y: 4, length: 1, horizontal: false, pull: 'down' },
+  ]));
+  assert.deepEqual(b.pullResult(1), { ok: false, slide: 1 });
+  assert.deepEqual(b.pullResult(3), { ok: false, slide: 2 });
+});
+
+test('阻挡物在网格边缘时木条被挡住', () => {
+  const b = new Board(level(6, [
+    { x: 0, y: 0, length: 2, horizontal: true, pull: 'right' },
+    { x: 5, y: 0, length: 1, horizontal: false, pull: 'up' },
+  ]));
+  assert.deepEqual(b.pullResult(1), { ok: false, slide: 3 });
+});
+
+test('传入不存在的编号或操作已移除的木条时，不做任何处理', () => {
+  const b = new Board(level(6, [{ x: 0, y: 0, length: 2, horizontal: true, pull: 'right' }]));
+  assert.deepEqual(b.pullResult(99), { ok: false, slide: 0 });
+  assert.equal(b.remove(1), true);
+  assert.deepEqual(b.pullResult(1), { ok: false, slide: 0 });
+  assert.equal(b.remove(1), false);
 });
 ```
 
@@ -486,7 +523,7 @@ export class Board {
     const { x: dx, y: dy } = DIR_VEC[p.pull];
     const back = p.length - 1;
 
-    // 前端是抽出方向上离木条最近的一端
+    // 前端是木条沿抽出方向最靠前的一端
     // steps 是前端前方仍然位于网格内的格子数
     let front: Point;
     let steps: number;
@@ -560,7 +597,7 @@ export class Board {
 - [ ] **Step 4: 运行测试，确认通过**
 
 Run: `npm test`
-Expected: 输出包含 `# tests 15`、`# pass 15`、`# fail 0`。
+Expected: 输出包含 `# tests 20`、`# pass 20`、`# fail 0`。
 
 - [ ] **Step 5: 提交**
 
@@ -617,7 +654,7 @@ test('互相挡住的两根木条无解', () => {
 test('有先后依赖的关卡有解，轮数等于依赖的层数', () => {
   const r = solve(level(6, [
     { x: 0, y: 0, length: 2, horizontal: true, pull: 'right' },
-    { x: 4, y: 0, length: 1, horizontal: true, pull: 'up' },
+    { x: 4, y: 0, length: 1, horizontal: false, pull: 'up' },
   ]));
   assert.deepEqual(r, { solvable: true, initialPullable: 1, rounds: 2 });
 });
@@ -625,7 +662,7 @@ test('有先后依赖的关卡有解，轮数等于依赖的层数', () => {
 test('validateLevel 对合法关卡返回空数组', () => {
   assert.deepEqual(validateLevel(level(6, [
     { x: 0, y: 0, length: 2, horizontal: true, pull: 'right' },
-    { x: 4, y: 0, length: 1, horizontal: true, pull: 'up' },
+    { x: 4, y: 0, length: 1, horizontal: false, pull: 'up' },
   ])), []);
 });
 
@@ -640,7 +677,7 @@ test('validateLevel 发现越出网格', () => {
 test('validateLevel 发现重叠', () => {
   const issues = validateLevel(level(6, [
     { x: 0, y: 0, length: 2, horizontal: true, pull: 'right' },
-    { x: 1, y: 0, length: 1, horizontal: true, pull: 'up' },
+    { x: 1, y: 0, length: 1, horizontal: false, pull: 'up' },
   ]));
   assert.equal(issues.length, 1);
   assert.match(issues[0], /重叠/);
@@ -745,7 +782,7 @@ export function validateLevel(level: LevelDef): string[] {
 - [ ] **Step 4: 运行测试，确认通过**
 
 Run: `npm test`
-Expected: 输出包含 `# tests 23`、`# pass 23`、`# fail 0`。
+Expected: 输出包含 `# tests 25`、`# pass 25`、`# fail 0`。
 
 - [ ] **Step 5: 提交**
 
@@ -997,7 +1034,7 @@ export const LEVELS: LevelDef[] = [
 - [ ] **Step 4: 运行测试，确认通过**
 
 Run: `npm test`
-Expected: 输出包含 `# tests 29`、`# pass 29`、`# fail 0`。测试会输出 10 行难度参考，例如 `关卡 10：14 根木条，开局可抽出 1 根，共 8 轮`。
+Expected: 输出包含 `# tests 31`、`# pass 31`、`# fail 0`。测试会输出 10 行难度参考，例如 `关卡 10：14 根木条，开局可抽出 1 根，共 8 轮`。
 
 - [ ] **Step 5: 提交**
 
@@ -1153,7 +1190,7 @@ export function browserStorage(): KeyValueStorage | null {
 - [ ] **Step 4: 运行测试，确认通过**
 
 Run: `npm test`
-Expected: 输出包含 `# tests 35`、`# pass 35`、`# fail 0`。
+Expected: 输出包含 `# tests 37`、`# pass 37`、`# fail 0`。
 
 - [ ] **Step 5: 提交**
 
@@ -1354,7 +1391,7 @@ export class Animator {
 - [ ] **Step 4: 运行测试，确认通过**
 
 Run: `npm test`
-Expected: 输出包含 `# tests 40`、`# pass 40`、`# fail 0`。
+Expected: 输出包含 `# tests 42`、`# pass 42`、`# fail 0`。
 
 - [ ] **Step 5: 提交**
 
@@ -2154,7 +2191,7 @@ requestAnimationFrame(frame);
 - [ ] **Step 3: 编译并运行测试**
 
 Run: `npm test`
-Expected: 输出包含 `# tests 40`、`# pass 40`、`# fail 0`。
+Expected: 输出包含 `# tests 42`、`# pass 42`、`# fail 0`。
 
 - [ ] **Step 4: 启动本地服务**
 
@@ -2203,7 +2240,7 @@ git commit -m "接入点击交互，串联完整的游戏流程"
 - [ ] **Step 1: 运行全部测试**
 
 Run: `npm test`
-Expected: 输出包含 `# tests 40`、`# pass 40`、`# fail 0`。
+Expected: 输出包含 `# tests 42`、`# pass 42`、`# fail 0`。
 
 - [ ] **Step 2: 启动本地服务**
 
