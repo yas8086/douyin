@@ -55,8 +55,10 @@ export interface ViewState {
   bestStars: ReadonlyMap<number, number>;
   /** 可以进入的最大关卡序号 */
   unlocked: number;
-  /** 关卡总数 */
-  levelCount: number;
+  /** 实际可以游玩的关卡序号，按从小到大的顺序 */
+  levels: readonly number[];
+  /** 是否有动画正在播放 */
+  busy: boolean;
 }
 
 const COLOR = {
@@ -165,7 +167,7 @@ export class Renderer {
   private drawTopBar(view: ViewState): void {
     this.drawText(`第 ${view.levelIndex} 关`, 24, 32, 20, COLOR.ink, 'left', 'bold');
     this.drawButton(LAYOUT.undoBtn, '撤销', view.undoEnabled);
-    this.drawButton(LAYOUT.restartBtn, '重开', view.panel === 'none');
+    this.drawButton(LAYOUT.restartBtn, '重开', view.panel === 'none' && !view.busy);
   }
 
   private drawBoard(view: ViewState): void {
@@ -225,7 +227,8 @@ export class Renderer {
     ctx.fill();
     this.drawText('拆解完成', LOGICAL_W / 2, c.y + 44, 20, COLOR.ink, 'center', 'bold');
     this.drawStars(LOGICAL_W / 2, c.y + 104, view.resultStars, 30, 'center');
-    const label = view.levelIndex >= view.levelCount ? '返回关卡选择' : '下一关';
+    const last = view.levels.length > 0 ? view.levels[view.levels.length - 1] : view.levelIndex;
+    const label = view.levelIndex >= last ? '返回关卡选择' : '下一关';
     this.drawPrimaryButton(LAYOUT.nextBtn, label);
   }
 
@@ -235,7 +238,7 @@ export class Renderer {
     ctx.fillStyle = COLOR.panel;
     ctx.fillRect(b.x, b.y, b.w, b.h);
     this.drawText('选择关卡', LOGICAL_W / 2, LAYOUT.levelTop - 28, 18, COLOR.card, 'center', 'bold');
-    for (let index = 1; index <= view.levelCount; index++) {
+    for (const index of view.levels) {
       const r = levelButtonRect(index);
       const locked = index > view.unlocked;
       roundRectPath(ctx, r.x, r.y, r.w, r.h, 8);

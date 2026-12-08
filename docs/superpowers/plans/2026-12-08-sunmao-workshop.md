@@ -1745,8 +1745,10 @@ export interface ViewState {
   bestStars: ReadonlyMap<number, number>;
   /** 可以进入的最大关卡序号 */
   unlocked: number;
-  /** 关卡总数 */
-  levelCount: number;
+  /** 实际可以游玩的关卡序号，按从小到大的顺序 */
+  levels: readonly number[];
+  /** 是否有动画正在播放 */
+  busy: boolean;
 }
 
 const COLOR = {
@@ -1855,7 +1857,7 @@ export class Renderer {
   private drawTopBar(view: ViewState): void {
     this.drawText(`第 ${view.levelIndex} 关`, 24, 32, 20, COLOR.ink, 'left', 'bold');
     this.drawButton(LAYOUT.undoBtn, '撤销', view.undoEnabled);
-    this.drawButton(LAYOUT.restartBtn, '重开', view.panel === 'none');
+    this.drawButton(LAYOUT.restartBtn, '重开', view.panel === 'none' && !view.busy);
   }
 
   private drawBoard(view: ViewState): void {
@@ -1915,7 +1917,8 @@ export class Renderer {
     ctx.fill();
     this.drawText('拆解完成', LOGICAL_W / 2, c.y + 44, 20, COLOR.ink, 'center', 'bold');
     this.drawStars(LOGICAL_W / 2, c.y + 104, view.resultStars, 30, 'center');
-    const label = view.levelIndex >= view.levelCount ? '返回关卡选择' : '下一关';
+    const last = view.levels.length > 0 ? view.levels[view.levels.length - 1] : view.levelIndex;
+    const label = view.levelIndex >= last ? '返回关卡选择' : '下一关';
     this.drawPrimaryButton(LAYOUT.nextBtn, label);
   }
 
@@ -1925,7 +1928,7 @@ export class Renderer {
     ctx.fillStyle = COLOR.panel;
     ctx.fillRect(b.x, b.y, b.w, b.h);
     this.drawText('选择关卡', LOGICAL_W / 2, LAYOUT.levelTop - 28, 18, COLOR.card, 'center', 'bold');
-    for (let index = 1; index <= view.levelCount; index++) {
+    for (const index of view.levels) {
       const r = levelButtonRect(index);
       const locked = index > view.unlocked;
       roundRectPath(ctx, r.x, r.y, r.w, r.h, 8);
@@ -2161,18 +2164,32 @@ let progress: Progress = loadProgress(storage);
 const animator = new Animator();
 const renderer = new Renderer(canvas);
 
-/** 可以进入的最大关卡序号：已通关的最后一关的下一关 */
-function unlockedIndex(): number {
-  let lastCleared = 0;
-  for (const key of Object.keys(progress.stars)) {
-    lastCleared = Math.max(lastCleared, Number(key));
-  }
-  return Math.min(lastCleared + 1, levels.length);
+/** 实际可以游玩的关卡中最大的序号 */
+function maxLevelIndex(): number {
+  return levels.length === 0 ? 0 : levels[levels.length - 1].index;
 }
 
-/** 进入指定序号的关卡，序号从 1 开始 */
+/**
+ * 可以进入的最大关卡序号：
+ * 已通关的关卡之后第一个存在的关卡；全部通关时返回实际的最大序号。
+ * 只统计 levels 中存在的关卡，存档中指向已跳过关卡的记录会被忽略。
+ */
+function unlockedIndex(): number {
+  let lastCleared = 0;
+  for (const level of levels) {
+    if ((progress.stars[level.index] ?? 0) > 0) {
+      lastCleared = Math.max(lastCleared, level.index);
+    }
+  }
+  const next = levels.find((level) => level.index > lastCleared);
+  return next === undefined ? maxLevelIndex() : next.index;
+}
+
+/** 进入指定序号的关卡，序号从 1 开始；该序号的关卡不存在时不做任何事 */
 function enterLevel(index: number): void {
-  current = index - 1;
+  const i = levels.findIndex((level) => level.index === index);
+  if (i < 0) return;
+  current = i;
   board = new Board(levels[current]);
   mistakes = 0;
   resultStars = 0;
@@ -2213,7 +2230,8 @@ function buildView(): ViewState {
     resultStars,
     bestStars,
     unlocked: unlockedIndex(),
-    levelCount: levels.length,
+    levels: levels.map((level) => level.index),
+    busy: animator.busy,
   };
 }
 
@@ -2232,7 +2250,8 @@ function onPointer(p: Point): void {
 
   if (panel === 'levels') {
     if (hit(LAYOUT.levelBtn, p)) {
-      panel = 'none';
+      // 从最后一关的结算进入关卡面板时，关闭面板后回到结算面板
+      panel = board.isClear() ? 'result' : 'none';
       return;
     }
     for (const level of levels) {
@@ -2258,7 +2277,7 @@ function onPointer(p: Point): void {
   }
 
   if (hit(LAYOUT.levelBtn, p)) {
-    panel = 'levels';
+    if (!animator.busy) panel = 'levels';
     return;
   }
 
