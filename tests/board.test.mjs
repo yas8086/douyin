@@ -26,7 +26,7 @@ test('木条自身占据的格子不构成阻挡', () => {
 test('不在滑动路径上的木条不构成阻挡', () => {
   const b = new Board(level(6, [
     { x: 0, y: 2, length: 2, horizontal: true, pull: 'right' }, // 路径在第 2 行
-    { x: 4, y: 3, length: 1, horizontal: true, pull: 'up' }, // 位于第 3 行
+    { x: 4, y: 3, length: 1, horizontal: false, pull: 'up' }, // 位于第 3 行
   ]));
   assert.deepEqual(b.pullResult(1), { ok: true, slide: 6 });
 });
@@ -34,7 +34,7 @@ test('不在滑动路径上的木条不构成阻挡', () => {
 test('路径上有木条时被挡住，滑到阻挡物的前一格', () => {
   const b = new Board(level(6, [
     { x: 0, y: 0, length: 2, horizontal: true, pull: 'right' }, // 前端在 x=1
-    { x: 4, y: 0, length: 1, horizontal: true, pull: 'up' }, // 阻挡物在 x=4
+    { x: 4, y: 0, length: 1, horizontal: false, pull: 'up' }, // 阻挡物在 x=4
   ]));
   assert.deepEqual(b.pullResult(1), { ok: false, slide: 2 }); // 前端停在 x=3
 });
@@ -42,7 +42,7 @@ test('路径上有木条时被挡住，滑到阻挡物的前一格', () => {
 test('前端紧贴阻挡物时滑动格数为 0', () => {
   const b = new Board(level(6, [
     { x: 0, y: 0, length: 2, horizontal: true, pull: 'right' }, // 前端在 x=1
-    { x: 2, y: 0, length: 1, horizontal: true, pull: 'up' }, // 阻挡物在 x=2
+    { x: 2, y: 0, length: 1, horizontal: false, pull: 'up' }, // 阻挡物在 x=2
   ]));
   assert.deepEqual(b.pullResult(1), { ok: false, slide: 0 });
 });
@@ -50,7 +50,7 @@ test('前端紧贴阻挡物时滑动格数为 0', () => {
 test('移除阻挡物后木条可以抽出', () => {
   const b = new Board(level(6, [
     { x: 0, y: 0, length: 2, horizontal: true, pull: 'right' },
-    { x: 4, y: 0, length: 1, horizontal: true, pull: 'up' },
+    { x: 4, y: 0, length: 1, horizontal: false, pull: 'up' },
   ]));
   assert.equal(b.remove(2), true);
   assert.deepEqual(b.pullResult(1), { ok: true, slide: 6 });
@@ -59,7 +59,7 @@ test('移除阻挡物后木条可以抽出', () => {
 test('被挡住的木条无法移除', () => {
   const b = new Board(level(6, [
     { x: 0, y: 0, length: 2, horizontal: true, pull: 'right' },
-    { x: 2, y: 0, length: 1, horizontal: true, pull: 'up' },
+    { x: 2, y: 0, length: 1, horizontal: false, pull: 'up' },
   ]));
   assert.equal(b.remove(1), false);
   assert.equal(b.isRemoved(1), false);
@@ -68,7 +68,7 @@ test('被挡住的木条无法移除', () => {
 test('撤销把最近一次移除的木条放回原位，并恢复它构成的阻挡', () => {
   const b = new Board(level(6, [
     { x: 0, y: 0, length: 2, horizontal: true, pull: 'right' },
-    { x: 4, y: 0, length: 1, horizontal: true, pull: 'up' },
+    { x: 4, y: 0, length: 1, horizontal: false, pull: 'up' },
   ]));
   b.remove(2);
   b.remove(1);
@@ -85,7 +85,7 @@ test('撤销把最近一次移除的木条放回原位，并恢复它构成的�
 test('重开后恢复初始布局', () => {
   const b = new Board(level(6, [
     { x: 0, y: 0, length: 2, horizontal: true, pull: 'right' },
-    { x: 4, y: 0, length: 1, horizontal: true, pull: 'up' },
+    { x: 4, y: 0, length: 1, horizontal: false, pull: 'up' },
   ]));
   b.remove(2);
   b.remove(1);
@@ -111,4 +111,41 @@ test('星级按失误次数计算', () => {
   assert.equal(starsFor(2), 2);
   assert.equal(starsFor(3), 1);
   assert.equal(starsFor(9), 1);
+});
+
+test('向左抽出的木条路径畅通时可以抽出', () => {
+  const b = new Board(level(6, [{ x: 1, y: 1, length: 3, horizontal: true, pull: 'left' }]));
+  assert.deepEqual(b.pullResult(1), { ok: true, slide: 4 });
+});
+
+test('向下抽出的木条路径畅通时可以抽出', () => {
+  const b = new Board(level(6, [{ x: 1, y: 1, length: 3, horizontal: false, pull: 'down' }]));
+  assert.deepEqual(b.pullResult(1), { ok: true, slide: 5 });
+});
+
+test('向左和向下抽出被挡住时，滑到阻挡物的前一格', () => {
+  const b = new Board(level(6, [
+    { x: 3, y: 2, length: 2, horizontal: true, pull: 'left' },
+    { x: 1, y: 2, length: 1, horizontal: true, pull: 'left' },
+    { x: 2, y: 0, length: 2, horizontal: false, pull: 'down' },
+    { x: 2, y: 4, length: 1, horizontal: false, pull: 'down' },
+  ]));
+  assert.deepEqual(b.pullResult(1), { ok: false, slide: 1 });
+  assert.deepEqual(b.pullResult(3), { ok: false, slide: 2 });
+});
+
+test('阻挡物在网格边缘时木条被挡住', () => {
+  const b = new Board(level(6, [
+    { x: 0, y: 0, length: 2, horizontal: true, pull: 'right' },
+    { x: 5, y: 0, length: 1, horizontal: false, pull: 'up' },
+  ]));
+  assert.deepEqual(b.pullResult(1), { ok: false, slide: 3 });
+});
+
+test('传入不存在的编号或操作已移除的木条时，不做任何处理', () => {
+  const b = new Board(level(6, [{ x: 0, y: 0, length: 2, horizontal: true, pull: 'right' }]));
+  assert.deepEqual(b.pullResult(99), { ok: false, slide: 0 });
+  assert.equal(b.remove(1), true);
+  assert.deepEqual(b.pullResult(1), { ok: false, slide: 0 });
+  assert.equal(b.remove(1), false);
 });

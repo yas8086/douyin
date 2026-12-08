@@ -77,7 +77,7 @@ export class Board {
     const { x: dx, y: dy } = DIR_VEC[p.pull];
     const back = p.length - 1;
 
-    // 前端是抽出方向上离木条最近的一端
+    // 前端是木条沿抽出方向最靠前的一端
     // steps 是前端前方仍然位于网格内的格子数
     let front: Point;
     let steps: number;
