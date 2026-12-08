@@ -255,7 +255,6 @@ git commit -m "搭建项目脚手架并定义关卡数据类型"
 **Files:**
 - Create: `tests/board.test.mjs`
 - Create: `src/core/board.ts`
-- Modify: `src/main.ts`
 
 **Interfaces:**
 - Consumes: Task 1 的 `Dir`、`DIR_VEC`、`LevelDef`、`PieceDef`、`Point`、`pieceCells`
@@ -484,7 +483,7 @@ export class Board {
     if (p === undefined || this.removed.has(id)) return { ok: false, slide: 0 };
 
     const size = this.level.size;
-    const { dx, dy } = DIR_VEC[p.pull];
+    const { x: dx, y: dy } = DIR_VEC[p.pull];
     const back = p.length - 1;
 
     // 前端是抽出方向上离木条最近的一端
