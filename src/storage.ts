@@ -1,0 +1,63 @@
+/** 存档在本地存储中的键 */
+export const STORAGE_KEY = 'sunmao-workshop-progress-v1';
+
+/** 每一关的最高星级，键是关卡序号 */
+export interface Progress {
+  stars: Record<number, number>;
+}
+
+/** 存储接口，与浏览器的 localStorage 保持一致，便于在测试中替换 */
+export interface KeyValueStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+/** 读取存档；存储不可用或内容损坏时，按没有任何进度处理 */
+export function loadProgress(storage: KeyValueStorage | null): Progress {
+  const empty: Progress = { stars: {} };
+  if (storage === null) return empty;
+
+  let raw: string | null;
+  try {
+    raw = storage.getItem(STORAGE_KEY);
+  } catch {
+    return empty;
+  }
+  if (raw === null) return empty;
+
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null || !('stars' in parsed)) return empty;
+    const stars: unknown = (parsed as { stars: unknown }).stars;
+    if (typeof stars !== 'object' || stars === null) return empty;
+
+    const result: Record<number, number> = {};
+    for (const [key, value] of Object.entries(stars as Record<string, unknown>)) {
+      if (typeof value === 'number' && value >= 1 && value <= 3) {
+        result[Number(key)] = value;
+      }
+    }
+    return { stars: result };
+  } catch {
+    return empty;
+  }
+}
+
+/** 保存存档；写入失败时忽略，不影响游戏运行 */
+export function saveProgress(storage: KeyValueStorage | null, progress: Progress): void {
+  if (storage === null) return;
+  try {
+    storage.setItem(STORAGE_KEY, JSON.stringify(progress));
+  } catch {
+    // 本地存储不可用时放弃保存
+  }
+}
+
+/** 取得浏览器的本地存储；不可用时返回 null */
+export function browserStorage(): KeyValueStorage | null {
+  try {
+    return typeof globalThis.localStorage === 'undefined' ? null : globalThis.localStorage;
+  } catch {
+    return null;
+  }
+}
