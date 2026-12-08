@@ -782,7 +782,7 @@ export function validateLevel(level: LevelDef): string[] {
 - [ ] **Step 4: 运行测试，确认通过**
 
 Run: `npm test`
-Expected: 输出包含 `# tests 25`、`# pass 25`、`# fail 0`。
+Expected: 输出包含 `# tests 28`、`# pass 28`、`# fail 0`。
 
 - [ ] **Step 5: 提交**
 
@@ -1034,7 +1034,7 @@ export const LEVELS: LevelDef[] = [
 - [ ] **Step 4: 运行测试，确认通过**
 
 Run: `npm test`
-Expected: 输出包含 `# tests 31`、`# pass 31`、`# fail 0`。测试会输出 10 行难度参考，例如 `关卡 10：14 根木条，开局可抽出 1 根，共 8 轮`。
+Expected: 输出包含 `# tests 34`、`# pass 34`、`# fail 0`。测试会输出 10 行难度参考，例如 `关卡 10：14 根木条，开局可抽出 1 根，共 8 轮`。
 
 - [ ] **Step 5: 提交**
 
@@ -1190,7 +1190,7 @@ export function browserStorage(): KeyValueStorage | null {
 - [ ] **Step 4: 运行测试，确认通过**
 
 Run: `npm test`
-Expected: 输出包含 `# tests 37`、`# pass 37`、`# fail 0`。
+Expected: 输出包含 `# tests 40`、`# pass 40`、`# fail 0`。
 
 - [ ] **Step 5: 提交**
 
@@ -1391,7 +1391,7 @@ export class Animator {
 - [ ] **Step 4: 运行测试，确认通过**
 
 Run: `npm test`
-Expected: 输出包含 `# tests 42`、`# pass 42`、`# fail 0`。
+Expected: 输出包含 `# tests 45`、`# pass 45`、`# fail 0`。
 
 - [ ] **Step 5: 提交**
 
@@ -2191,7 +2191,7 @@ requestAnimationFrame(frame);
 - [ ] **Step 3: 编译并运行测试**
 
 Run: `npm test`
-Expected: 输出包含 `# tests 42`、`# pass 42`、`# fail 0`。
+Expected: 输出包含 `# tests 45`、`# pass 45`、`# fail 0`。
 
 - [ ] **Step 4: 启动本地服务**
 
@@ -2240,7 +2240,7 @@ git commit -m "接入点击交互，串联完整的游戏流程"
 - [ ] **Step 1: 运行全部测试**
 
 Run: `npm test`
-Expected: 输出包含 `# tests 42`、`# pass 42`、`# fail 0`。
+Expected: 输出包含 `# tests 45`、`# pass 45`、`# fail 0`。
 
 - [ ] **Step 2: 启动本地服务**
 
