@@ -1,4 +1,4 @@
-// 确定性生成第 11-500 关。
+// 确定性生成第 11-1000 关。
 // 思路：先构造一条“锁链”P1..Pk —— 每根木条都挡在前一根的抽出路径上，
 // 且自身抽出路径在放置时畅通；这样开局只有 Pk 能抽出，抽完恰好解锁 Pk-1，
 // 清空所需轮数正好等于链长。再在链上补充“叶子”木条（被链木条挡住、
@@ -15,7 +15,7 @@ const OUT_FILE = path.join(root, 'src', 'core', 'levels.generated.ts');
 
 const BASE_SEED = 20261209;
 const FIRST_INDEX = 11;
-const LAST_INDEX = 500;
+const LAST_INDEX = 1000;
 
 /** 抽出方向编码：0=up, 1=down, 2=left, 3=right */
 const PULL_NAMES = ['up', 'down', 'left', 'right'];
@@ -41,7 +41,8 @@ function targetSize(index) {
   if (index <= 260) return 11;
   if (index <= 370) return 12;
   if (index <= 440) return 13;
-  return 14;
+  if (index <= 700) return 14;
+  return 15;
 }
 
 /** 在难度锚点之间线性插值（向下取整），锚点必须按关卡序号升序 */
@@ -66,6 +67,9 @@ function targetPieces(index) {
     [370, 34],
     [440, 37],
     [500, 40],
+    [700, 45],
+    [850, 50],
+    [1000, 55],
   ]);
 }
 
@@ -78,6 +82,9 @@ function targetRounds(index) {
     [370, 25],
     [440, 27],
     [500, 30],
+    [700, 31],
+    [850, 32],
+    [1000, 32],
   ]);
 }
 
@@ -294,7 +301,7 @@ function toLevelDef(index, size, pieces) {
   };
 }
 
-/** 生成第 11-500 关 */
+/** 生成第 11-1000 关 */
 export function generateLevels() {
   const levels = [];
   const stats = [];
@@ -307,13 +314,12 @@ export function generateLevels() {
     const minRounds = Math.max(targetRounds(index), prevRounds);
     const rng = mulberry32((BASE_SEED + Math.imul(index, 0x9e3779b1)) >>> 0);
 
+    // 链长严格等于目标轮数，避免多出的轮数把后续关卡的难度基线抬高；
+    // 轮数不够时用叶子补足木条数。
+    const chainLen = minRounds;
+    const needLeaves = minPieces - chainLen;
     let chosen = null;
-    // 链长从目标轮数开始尝试，最多多 3 轮（多出的轮数可换取更少的叶子）；
-    // 再高的链长在当前网格尺寸下难以构造，继续尝试只会浪费时间。
-    const maxChainLen = Math.min(minPieces, minRounds + 3);
-    chainLoop: for (let chainLen = minRounds; chainLen <= maxChainLen; chainLen++) {
-      const needLeaves = minPieces - chainLen;
-      const attempts = 240;
+    for (const attempts of [300, 1200, 4000]) {
       for (let attempt = 0; attempt < attempts; attempt++) {
         const chain = buildChain(size, chainLen, rng);
         if (chain === null) continue;
@@ -330,9 +336,10 @@ export function generateLevels() {
           level.pieces.length === minPieces
         ) {
           chosen = { level, report };
-          break chainLoop;
+          break;
         }
       }
+      if (chosen !== null) break;
     }
 
     if (chosen === null) {
@@ -398,7 +405,7 @@ function serialize(levels) {
 function main() {
   const { levels, stats } = generateLevels();
   writeFileSync(OUT_FILE, serialize(levels), 'utf8');
-  const miles = [11, 60, 150, 260, 370, 440, 500];
+  const miles = [11, 60, 150, 260, 370, 440, 500, 700, 850, 1000];
   for (const s of stats) {
     if (miles.includes(s.index)) {
       console.log(`关卡 ${s.index}：size=${s.size}，pieces=${s.pieces}，rounds=${s.rounds}`);

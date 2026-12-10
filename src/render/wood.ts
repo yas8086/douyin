@@ -89,22 +89,23 @@ export function drawPiece(
   roundRectPath(ctx, 4, 3, long - 8, short * 0.3, radius);
   ctx.fill();
 
-  // 指向抽出方向的箭头
+  // 指向抽出方向的箭头（随木条尺寸缩放，避免大网格小格子里溢出木条）
   const cx = long / 2;
   const cy = short / 2;
   const arrow = 'rgba(78, 46, 16, 0.7)';
+  const k = Math.min(1, long / 26);
   ctx.strokeStyle = arrow;
   ctx.fillStyle = arrow;
-  ctx.lineWidth = 2;
+  ctx.lineWidth = Math.max(1, 2 * k);
   ctx.lineCap = 'round';
   ctx.beginPath();
-  ctx.moveTo(cx - sign * 10, cy);
-  ctx.lineTo(cx + sign * 4, cy);
+  ctx.moveTo(cx - sign * 10 * k, cy);
+  ctx.lineTo(cx + sign * 3 * k, cy);
   ctx.stroke();
   ctx.beginPath();
-  ctx.moveTo(cx + sign * 12, cy);
-  ctx.lineTo(cx + sign * 4, cy - 5);
-  ctx.lineTo(cx + sign * 4, cy + 5);
+  ctx.moveTo(cx + sign * 12 * k, cy);
+  ctx.lineTo(cx + sign * 3 * k, cy - 5 * k);
+  ctx.lineTo(cx + sign * 3 * k, cy + 5 * k);
   ctx.closePath();
   ctx.fill();
 

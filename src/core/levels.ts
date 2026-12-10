@@ -167,5 +167,5 @@ export const TUTORIAL_LEVELS: LevelDef[] = [
   },
 ];
 
-/** 全部 500 个关卡：前 10 关为手工教学关，第 11-500 关由脚本生成 */
+/** 全部 1000 个关卡：前 10 关为手工教学关，第 11-1000 关由脚本生成 */
 export const LEVELS: LevelDef[] = [...TUTORIAL_LEVELS, ...GENERATED_LEVELS];
