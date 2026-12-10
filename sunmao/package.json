@@ -7,6 +7,7 @@
     "build": "tsc",
     "build:minigame": "node scripts/build-minigame.mjs",
     "gen:levels": "tsc && node scripts/generate-levels.mjs",
+    "gen:audio": "node scripts/generate-audio.mjs",
     "test": "tsc && node --test tests/*.test.mjs"
   },
   "devDependencies": {

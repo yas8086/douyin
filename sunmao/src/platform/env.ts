@@ -12,6 +12,9 @@ export interface ScreenSize {
   safeBottom: number;
 }
 
+/** 音效类型 */
+export type SoundKind = 'pull' | 'bump' | 'clear';
+
 /**
  * 游戏运行环境：浏览器和抖音小游戏分别实现。
  * 渲染、输入和存档只依赖这个接口，不直接访问 window、document 或 tt。
@@ -19,7 +22,7 @@ export interface ScreenSize {
 export interface Env {
   /** 主画布，在抖音小游戏中是上屏画布 */
   readonly canvas: HTMLCanvasElement;
-  /** 当前画布的显示尺寸和安全区 */
+  /** 当前画布的显示尺寸和安全区，每次调用都返回最新值 */
   screenSize(): ScreenSize;
   /** 读取本地存储；不可用时返回 null */
   storage(): KeyValueStorage | null;
@@ -29,8 +32,12 @@ export interface Env {
   onTap(listener: (x: number, y: number) => void): void;
   /** 轻震动反馈，用于成功抽出和失误 */
   vibrate(kind: 'light' | 'heavy'): void;
+  /** 播放音效；不支持或播放失败时静默忽略 */
+  playSound(kind: SoundKind): void;
   /** 开启分享，title 是默认分享标题 */
   enableShare(title: string): void;
+  /** 更新之后的分享标题，例如带上当前关卡或成绩 */
+  setShareTitle(title: string): void;
   /** 显示运行错误；浏览器输出到控制台，小游戏弹窗提示 */
   reportError(message: string): void;
 }

@@ -1,14 +1,25 @@
 import { LOGICAL_W } from '../render/renderer.js';
 import { browserStorage } from '../storage.js';
-import type { Env } from './env.js';
+import type { Env, SoundKind } from './env.js';
 
 /** 网页预览保持 9:16 的竖屏比例 */
 const DESIGN_H = 640;
+
+/** 音效文件相对页面入口的路径 */
+const SOUND_SRC: Record<SoundKind, string> = {
+  pull: 'assets/audio/pull.wav',
+  bump: 'assets/audio/bump.wav',
+  clear: 'assets/audio/clear.wav',
+};
 
 /** 浏览器环境：画布按窗口大小等比缩放，输入使用鼠标或触摸 */
 export function createBrowserEnv(): Env {
   const canvas = document.querySelector<HTMLCanvasElement>('#game');
   if (canvas === null) throw new Error('找不到画布');
+
+  // 每种音效准备两个播放器，连续抽出时不会互相打断
+  const pools: Partial<Record<SoundKind, HTMLAudioElement[]>> = {};
+  const cursors: Record<SoundKind, number> = { pull: 0, bump: 0, clear: 0 };
 
   return {
     canvas,
@@ -47,7 +58,30 @@ export function createBrowserEnv(): Env {
         // 桌面浏览器通常不支持震动，忽略即可
       }
     },
+    playSound(kind) {
+      try {
+        let pool = pools[kind];
+        if (pool === undefined) {
+          pool = [new Audio(SOUND_SRC[kind]), new Audio(SOUND_SRC[kind])];
+          for (const audio of pool) {
+            audio.preload = 'auto';
+            audio.volume = 0.5;
+          }
+          pools[kind] = pool;
+        }
+        const audio = pool[cursors[kind]++ % pool.length];
+        audio.currentTime = 0;
+        void audio.play().catch(() => {
+          // 浏览器未获得播放许可时忽略
+        });
+      } catch {
+        // 音频不可用时静默忽略
+      }
+    },
     enableShare() {
+      // 浏览器没有小游戏的分享面板
+    },
+    setShareTitle() {
       // 浏览器没有小游戏的分享面板
     },
     reportError(message) {

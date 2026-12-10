@@ -22,11 +22,14 @@ export interface Layout {
   board: Rect;
   statusY: number;
   hintY: number;
+  hintBtn: Rect;
   undoBtn: Rect;
   levelBtn: Rect;
   restartBtn: Rect;
+  soundBtn: Rect;
   resultCard: Rect;
   nextBtn: Rect;
+  replayBtn: Rect;
   startBtn: Rect;
   levelCell: number;
   levelGap: number;
@@ -82,10 +85,16 @@ export function computeLayout(
   // 3 行关卡网格高度，网格整体在台面中略偏上，给下方翻页按钮留出空间
   const levelGridH = levelCell * LEVEL_ROWS + levelGap * (LEVEL_ROWS - 1);
   const levelTop = boardY + (boardSize - levelGridH) / 2 - 10;
-  const totalBottom = 84 + 12 + 120 + 12 + 84;
+  // 底部一行四个按钮：提示、撤销、选择关卡、重开
+  const bottomGap = 8;
+  const hintW = 64;
+  const undoW = 64;
+  const levelW = 96;
+  const restartW = 64;
+  const totalBottom = hintW + undoW + levelW + restartW + bottomGap * 3;
   const bottomX = (width - totalBottom) / 2;
   const cardW = 240;
-  const cardH = 200;
+  const cardH = 228;
   const cardX = (width - cardW) / 2;
   const cardY = boardY + (boardSize - cardH) / 2;
 
@@ -98,11 +107,18 @@ export function computeLayout(
     board: { x: boardX, y: boardY, w: boardSize, h: boardSize },
     statusY,
     hintY,
-    undoBtn: { x: bottomX, y: bottomBtnY, w: 84, h: 48 },
-    levelBtn: { x: bottomX + 96, y: bottomBtnY, w: 120, h: 48 },
-    restartBtn: { x: bottomX + 228, y: bottomBtnY, w: 84, h: 48 },
+    hintBtn: { x: bottomX, y: bottomBtnY, w: hintW, h: 48 },
+    undoBtn: { x: bottomX + hintW + bottomGap, y: bottomBtnY, w: undoW, h: 48 },
+    levelBtn: { x: bottomX + hintW + bottomGap + undoW + bottomGap, y: bottomBtnY, w: levelW, h: 48 },
+    restartBtn: {
+      x: bottomX + hintW + bottomGap + undoW + bottomGap + levelW + bottomGap,
+      y: bottomBtnY,
+      w: restartW,
+      h: 48,
+    },
     resultCard: { x: cardX, y: cardY, w: cardW, h: cardH },
-    nextBtn: { x: width / 2 - 70, y: cardY + 148, w: 140, h: 44 },
+    nextBtn: { x: width / 2 - 70, y: cardY + 142, w: 140, h: 42 },
+    replayBtn: { x: width / 2 - 60, y: cardY + 188, w: 120, h: 34 },
     startBtn: { x: homeCardX + 24, y: homeCardY + 136, w: homeCardW - 48, h: 48 },
     levelCell,
     levelGap,
@@ -116,6 +132,7 @@ export function computeLayout(
       { x: homeCardX + homeFutureW + homeFutureGap, y: homeFutureY, w: homeFutureW, h: 80 },
     ],
     homeBackBtn: { x: 16, y: top + 10, w: 68, h: 36 },
+    soundBtn: { x: 16, y: top + 10, w: 88, h: 34 },
     levelsTitleY: boardY + 28,
     levelsStarsY: boardY + boardSize - 12,
     pagePrevBtn: { x: width / 2 - 120, y: boardY + boardSize - 64, w: 76, h: 36 },
@@ -163,6 +180,16 @@ export interface ViewState {
   unlocked: number;
   /** 存档中的星星总数 */
   totalStars: number;
+  /** 已通关的关卡数 */
+  clearedCount: number;
+  /** 是否开启音效 */
+  soundOn: boolean;
+  /** 提示高亮的木条编号，null 表示没有提示 */
+  hintId: number | null;
+  /** 提示高亮的脉冲值，0 到 1 */
+  hintPulse: number;
+  /** 结算面板星级的弹出进度，0 到 1 */
+  resultPop: number;
   /** 实际可以游玩的关卡序号，按从小到大的顺序 */
   levels: readonly number[];
   /** 是否有动画正在播放 */
@@ -339,6 +366,8 @@ export class Renderer {
     const cx = LOGICAL_W / 2;
     const card = layout.homeCard;
 
+    this.drawButton(layout.soundBtn, view.soundOn ? '音效 开' : '音效 关', true, 12);
+
     // 品牌装饰：一横一竖两根木条拼成榫卯的形状
     drawPiece(ctx, cx - 34, layout.homeTitleY - 72, 68, 16, 'right');
     drawPiece(ctx, cx - 8, layout.homeTitleY - 92, 16, 48, 'down');
@@ -375,7 +404,7 @@ export class Renderer {
     ctx.lineTo(card.x + card.w - 24, card.y + 106);
     ctx.stroke();
 
-    const cleared = view.levels.filter((index) => (view.bestStars.get(index) ?? 0) > 0).length;
+    const cleared = view.clearedCount;
     this.drawText(`已通关 ${cleared} / ${view.levels.length} 关`, card.x + 24, card.y + 122, 12, COLOR.inkSoft, 'left');
     this.drawText(`${view.totalStars} 颗星`, card.x + card.w - 24, card.y + 122, 12, COLOR.inkSoft, 'right');
 
@@ -472,6 +501,22 @@ export class Renderer {
       const off = view.offsets.get(p.id) ?? { x: 0, y: 0 };
       drawPiece(ctx, r.x + off.x, r.y + off.y, r.w, r.h, p.pull);
     }
+
+    // 提示高亮：在待抽木条外围画两层脉冲描边
+    const hint = view.hintId === null ? undefined : view.pieces.find((p) => p.id === view.hintId);
+    if (hint !== undefined && !view.removed.has(hint.id)) {
+      const r = pieceRect(hint, view.size, b);
+      const off = view.offsets.get(hint.id) ?? { x: 0, y: 0 };
+      const pulse = view.hintPulse;
+      roundRectPath(ctx, r.x + off.x - 3, r.y + off.y - 3, r.w + 6, r.h + 6, 11);
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = `rgba(255, 205, 110, ${0.16 + pulse * 0.18})`;
+      ctx.stroke();
+      roundRectPath(ctx, r.x + off.x - 2, r.y + off.y - 2, r.w + 4, r.h + 4, 10);
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = `rgba(255, 240, 200, ${0.65 + pulse * 0.35})`;
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -482,11 +527,20 @@ export class Renderer {
 
   private drawBottom(view: ViewState): void {
     const layout = this.currentLayout;
-    this.drawText('点击木条，按正确顺序拆开', LOGICAL_W / 2, layout.hintY, 14, COLOR.inkSoft);
+    const hintActive = view.hintId !== null;
+    this.drawText(
+      hintActive ? '试试发光的木条' : '点击木条，按正确顺序拆开',
+      LOGICAL_W / 2,
+      layout.hintY,
+      14,
+      hintActive ? COLOR.primary : COLOR.inkSoft,
+    );
+    const playing = view.panel === 'none' && !view.busy;
     const levelEnabled = (view.panel === 'none' || view.panel === 'levels') && !view.busy;
-    this.drawButton(layout.undoBtn, '撤销', view.undoEnabled);
-    this.drawButton(layout.levelBtn, '选择关卡', levelEnabled);
-    this.drawButton(layout.restartBtn, '重开', view.panel === 'none' && !view.busy);
+    this.drawButton(layout.hintBtn, '提示', playing, 14);
+    this.drawButton(layout.undoBtn, '撤销', view.undoEnabled, 14);
+    this.drawButton(layout.levelBtn, '选择关卡', levelEnabled, 13);
+    this.drawButton(layout.restartBtn, '重开', playing, 14);
   }
 
   private drawResultPanel(view: ViewState): void {
@@ -499,11 +553,18 @@ export class Renderer {
     roundRectPath(ctx, c.x, c.y, c.w, c.h, 12);
     ctx.fillStyle = COLOR.card;
     ctx.fill();
-    this.drawText('拆解完成', LOGICAL_W / 2, c.y + 44, 20, COLOR.ink, 'center', 'bold');
-    this.drawStars(LOGICAL_W / 2, c.y + 104, view.resultStars, 30, 'center');
+    this.drawText('拆解完成', LOGICAL_W / 2, c.y + 38, 20, COLOR.ink, 'center', 'bold');
+    const pop = Math.max(0, Math.min(1, view.resultPop));
+    const eased = 1 - (1 - pop) * (1 - pop);
+    ctx.save();
+    ctx.globalAlpha = 0.35 + eased * 0.65;
+    this.drawStars(LOGICAL_W / 2, c.y + 88, view.resultStars, 30, 'center', 15 * (0.7 + eased * 0.3));
+    ctx.restore();
+    this.drawText(`失误 ${view.mistakes} 次`, LOGICAL_W / 2, c.y + 120, 13, COLOR.inkSoft);
     const last = view.levels.length > 0 ? view.levels[view.levels.length - 1] : view.levelIndex;
     const label = view.levelIndex >= last ? '返回关卡选择' : '下一关';
     this.drawPrimaryButton(layout.nextBtn, label);
+    this.drawButton(layout.replayBtn, '重玩本关', true, 12);
   }
 
   private drawLevelsPanel(view: ViewState): void {
@@ -525,6 +586,13 @@ export class Renderer {
       roundRectPath(ctx, r.x, r.y, r.w, r.h, 8);
       ctx.fillStyle = locked ? COLOR.cellLocked : COLOR.cell;
       ctx.fill();
+      // 当前正在游玩的关卡用金色描边标出
+      if (index === view.levelIndex) {
+        roundRectPath(ctx, r.x + 1, r.y + 1, r.w - 2, r.h - 2, 7);
+        ctx.strokeStyle = COLOR.primary;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
       // 三位数的关卡号用更小的字号，避免溢出按钮
       const size = index >= 100 ? 13 : 16;
       this.drawText(String(index), r.x + r.w / 2, r.y + r.h / 2 - 6, size, locked ? COLOR.btnTextDisabled : COLOR.ink);

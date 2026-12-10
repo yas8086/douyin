@@ -20,4 +20,9 @@ mkdirSync(dist, { recursive: true });
 for (const file of ['game.js', 'game.json', 'project.config.json']) {
   cpSync(path.join(root, 'minigame', file), path.join(dist, file));
 }
+// 音效资源需要一起打进小游戏包
+const audioDir = path.join(root, 'assets', 'audio');
+if (existsSync(audioDir)) {
+  cpSync(audioDir, path.join(dist, 'assets', 'audio'), { recursive: true });
+}
 console.log('抖音小游戏产物已生成：dist/');

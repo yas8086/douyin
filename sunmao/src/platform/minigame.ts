@@ -1,5 +1,5 @@
 import type { KeyValueStorage } from '../storage.js';
-import type { Env } from './env.js';
+import type { Env, ScreenSize, SoundKind } from './env.js';
 
 /** 抖音小游戏画布，只声明游戏用到的部分 */
 interface TtCanvas {
@@ -29,9 +29,19 @@ interface TtSafeArea {
 interface TtSystemInfo {
   screenWidth: number;
   screenHeight: number;
+  windowWidth?: number;
+  windowHeight?: number;
   pixelRatio: number;
   safeArea?: TtSafeArea;
   statusBarHeight?: number;
+}
+
+/** 抖音小游戏内部音频，只声明游戏用到的部分 */
+interface TtInnerAudioContext {
+  src: string;
+  volume: number;
+  play(): void;
+  stop(): void;
 }
 
 /** 抖音小游戏全局对象 tt，只声明游戏用到的接口 */
@@ -43,6 +53,7 @@ interface TtApi {
   onTouchStart(listener: (event: TtTouchEvent) => void): void;
   onWindowResize?(listener: () => void): void;
   vibrateShort?(options: { type?: 'light' | 'medium' | 'heavy' }): void;
+  createInnerAudioContext?(): TtInnerAudioContext;
   showShareMenu?(options: Record<string, unknown>): void;
   onShareAppMessage?(listener: () => { title: string }): void;
   showModal?(options: { title?: string; content?: string; showCancel?: boolean }): void;
@@ -70,42 +81,50 @@ function safeRatio(width: number, height: number, pixelRatio: number): number {
   return Math.max(1, Math.sqrt(maxPixels / pixels));
 }
 
+/** 读取当前屏幕信息；窗口尺寸变化后再次调用即可得到新值 */
+function readScreenSize(info: TtSystemInfo): ScreenSize {
+  const width = info.windowWidth ?? info.screenWidth;
+  const height = info.windowHeight ?? info.screenHeight;
+  const safeTop = info.safeArea !== undefined ? info.safeArea.top : info.statusBarHeight ?? 0;
+  // 安全区坐标以屏幕为准，换算成相对窗口底部的内边距
+  const screenBottomInset = info.safeArea !== undefined ? Math.max(0, info.screenHeight - info.safeArea.bottom) : 0;
+  const windowBottomInset = Math.max(0, screenBottomInset - Math.max(0, info.screenHeight - height));
+  return {
+    width,
+    height,
+    dpr: safeRatio(width, height, info.pixelRatio),
+    safeTop,
+    safeBottom: windowBottomInset,
+  };
+}
+
 /** 创建抖音小游戏环境：首次创建的上屏画布铺满全屏 */
 export function createMinigameEnv(): Env {
-  const tt = ttApi();
+  const api = ttApi();
   // 第一次调用创建的是铺满屏幕的上屏画布
-  const canvas = tt.createCanvas();
-  const system = tt.getSystemInfoSync();
-  const ratio = safeRatio(system.screenWidth, system.screenHeight, system.pixelRatio);
-  const safeTop = system.safeArea !== undefined ? system.safeArea.top : system.statusBarHeight ?? 0;
-  const safeBottom =
-    system.safeArea !== undefined ? Math.max(0, system.screenHeight - system.safeArea.bottom) : 0;
+  const canvas = api.createCanvas();
+  const sounds: Partial<Record<SoundKind, TtInnerAudioContext>> = {};
+  let shareTitle = '榫卯工坊';
 
   const storage: KeyValueStorage = {
     getItem(key) {
-      const value = tt.getStorageSync(key);
+      const value = api.getStorageSync(key);
       return typeof value === 'string' ? value : null;
     },
     setItem(key, value) {
-      tt.setStorageSync(key, value);
+      api.setStorageSync(key, value);
     },
   };
 
   return {
     canvas: canvas as unknown as HTMLCanvasElement,
-    screenSize: () => ({
-      width: system.screenWidth,
-      height: system.screenHeight,
-      dpr: ratio,
-      safeTop,
-      safeBottom,
-    }),
+    screenSize: () => readScreenSize(api.getSystemInfoSync()),
     storage: () => storage,
     onResize(listener) {
-      tt.onWindowResize?.(listener);
+      api.onWindowResize?.(listener);
     },
     onTap(listener) {
-      tt.onTouchStart((event) => {
+      api.onTouchStart((event) => {
         try {
           const touch = event.touches?.[0] ?? event.changedTouches?.[0];
           if (touch === undefined) return;
@@ -120,23 +139,47 @@ export function createMinigameEnv(): Env {
     },
     vibrate(kind) {
       try {
-        tt.vibrateShort?.({ type: kind === 'heavy' ? 'medium' : 'light' });
+        api.vibrateShort?.({ type: kind === 'heavy' ? 'medium' : 'light' });
       } catch {
         // 设备不支持震动时忽略
       }
     },
-    enableShare(title) {
+    playSound(kind) {
       try {
-        tt.showShareMenu?.({});
-        tt.onShareAppMessage?.(() => ({ title }));
+        if (api.createInnerAudioContext === undefined) return;
+        let audio = sounds[kind];
+        if (audio === undefined) {
+          audio = api.createInnerAudioContext();
+          audio.src = `assets/audio/${kind}.wav`;
+          audio.volume = 0.6;
+          sounds[kind] = audio;
+        }
+        try {
+          audio.stop();
+        } catch {
+          // 尚未播放过时忽略
+        }
+        audio.play();
+      } catch {
+        // 音频不可用时静默忽略
+      }
+    },
+    enableShare(title) {
+      shareTitle = title;
+      try {
+        api.showShareMenu?.({});
+        api.onShareAppMessage?.(() => ({ title: shareTitle }));
       } catch {
         // 分享能力不可用时忽略
       }
     },
+    setShareTitle(title) {
+      shareTitle = title;
+    },
     reportError(message) {
       console.error('[sunmao] error', message);
       try {
-        tt.showModal?.({ title: '运行错误', content: message, showCancel: false });
+        api.showModal?.({ title: '运行错误', content: message, showCancel: false });
       } catch {
         // 弹窗不可用时只保留控制台日志
       }
