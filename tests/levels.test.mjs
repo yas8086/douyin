@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { LEVELS } from '../build/core/levels.js';
 import { solve, validateLevel } from '../build/core/solver.js';
 
-test('原型包含 10 个关卡，序号从 1 到 10', () => {
-  assert.equal(LEVELS.length, 10);
-  assert.deepEqual(LEVELS.map((l) => l.index), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+test('共有 500 个关卡，序号从 1 到 500 连续', () => {
+  assert.equal(LEVELS.length, 500);
+  const expected = Array.from({ length: 500 }, (_, i) => i + 1);
+  assert.deepEqual(LEVELS.map((l) => l.index), expected);
 });
 
 test('全部关卡数据合法，没有越界也没有重叠', () => {
@@ -18,23 +19,56 @@ test('全部关卡都有解', () => {
   assert.deepEqual(unsolvable, []);
 });
 
-test('木条数量从 4 根逐步增加到 14 根', () => {
-  const counts = LEVELS.map((l) => l.pieces.length);
-  assert.deepEqual(counts, [4, 5, 6, 7, 8, 9, 10, 11, 13, 14]);
-});
-
-test('除第 1 关外，每关开局只有一根木条能直接抽出', () => {
-  const wrong = LEVELS
-    .filter((level) => solve(level).initialPullable !== (level.index === 1 ? level.pieces.length : 1))
-    .map((level) => `关卡 ${level.index} 开局可抽出 ${solve(level).initialPullable} 根`);
-  assert.deepEqual(wrong, []);
-});
-
-test('清空台面所需的轮数随关卡序号不减少', () => {
-  const rounds = LEVELS.map((level) => solve(level).rounds);
-  for (let i = 1; i < rounds.length; i++) {
-    assert.ok(rounds[i] >= rounds[i - 1], `关卡 ${i + 1} 需要 ${rounds[i]} 轮，少于关卡 ${i} 的 ${rounds[i - 1]} 轮`);
+test('第 1 关所有木条开局都能抽出，其余关卡开局只有一根木条能抽出', () => {
+  for (const level of LEVELS) {
+    const report = solve(level);
+    const expected = level.index === 1 ? level.pieces.length : 1;
+    assert.equal(
+      report.initialPullable,
+      expected,
+      `关卡 ${level.index} 开局可抽出 ${report.initialPullable} 根，应为 ${expected} 根`,
+    );
   }
+});
+
+test('难度随关卡序号单调不减（木条数、轮数、网格尺寸）', () => {
+  for (let i = 1; i < LEVELS.length; i++) {
+    const prev = LEVELS[i - 1];
+    const cur = LEVELS[i];
+    const prevReport = solve(prev);
+    const curReport = solve(cur);
+    assert.ok(
+      cur.pieces.length >= prev.pieces.length,
+      `关卡 ${cur.index} 有 ${cur.pieces.length} 根木条，少于关卡 ${prev.index} 的 ${prev.pieces.length} 根`,
+    );
+    assert.ok(
+      curReport.rounds >= prevReport.rounds,
+      `关卡 ${cur.index} 需要 ${curReport.rounds} 轮，少于关卡 ${prev.index} 的 ${prevReport.rounds} 轮`,
+    );
+    assert.ok(
+      cur.size >= prev.size,
+      `关卡 ${cur.index} 网格边长 ${cur.size}，小于关卡 ${prev.index} 的 ${prev.size}`,
+    );
+  }
+});
+
+test('难度下限：第 1 关最基础，第 500 关达到最高难度', () => {
+  const first = LEVELS[0];
+  const last = LEVELS[LEVELS.length - 1];
+  const firstReport = solve(first);
+  const lastReport = solve(last);
+  assert.equal(first.pieces.length, 4);
+  assert.equal(first.size, 6);
+  assert.ok(
+    last.pieces.length >= 40,
+    `第 ${last.index} 关只有 ${last.pieces.length} 根木条，应不少于 40 根`,
+  );
+  assert.ok(
+    lastReport.rounds >= 30,
+    `第 ${last.index} 关只需 ${lastReport.rounds} 轮，应不少于 30 轮`,
+  );
+  assert.equal(last.size, 14);
+  assert.ok(firstReport.rounds >= 1);
 });
 
 test('输出各关卡的难度参考', () => {

@@ -1,0 +1,10 @@
+{
+  "appid": "tt89b9ff0417c814c102",
+  "projectname": "sunmao-workshop",
+  "compileType": "game",
+  "setting": {
+    "es6": true,
+    "minified": false,
+    "urlCheck": false
+  }
+}

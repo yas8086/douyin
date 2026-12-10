@@ -60,7 +60,8 @@ export function saveProgress(storage: KeyValueStorage | null, progress: Progress
 /** 取得浏览器的本地存储；不可用时返回 null */
 export function browserStorage(): KeyValueStorage | null {
   try {
-    return typeof globalThis.localStorage === 'undefined' ? null : globalThis.localStorage;
+    if (typeof globalThis === 'undefined' || typeof globalThis.localStorage === 'undefined') return null;
+    return globalThis.localStorage;
   } catch {
     return null;
   }

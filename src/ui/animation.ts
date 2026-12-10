@@ -46,6 +46,11 @@ export class Animator {
     return this.motions.size > 0;
   }
 
+  /** 清空全部动画，不触发回调；切换或重置界面时使用 */
+  reset(): void {
+    this.motions.clear();
+  }
+
   /** 正在播放动画的木条编号 */
   activeIds(): number[] {
     return [...this.motions.keys()];

@@ -1,0 +1,36 @@
+import type { KeyValueStorage } from '../storage.js';
+
+/** 画布的显示尺寸，单位是 CSS 像素 */
+export interface ScreenSize {
+  width: number;
+  height: number;
+  /** 设备像素比，可能已被限制以控制画布内存 */
+  dpr: number;
+  /** 安全区顶部，单位 CSS 像素 */
+  safeTop: number;
+  /** 安全区底部，单位 CSS 像素 */
+  safeBottom: number;
+}
+
+/**
+ * 游戏运行环境：浏览器和抖音小游戏分别实现。
+ * 渲染、输入和存档只依赖这个接口，不直接访问 window、document 或 tt。
+ */
+export interface Env {
+  /** 主画布，在抖音小游戏中是上屏画布 */
+  readonly canvas: HTMLCanvasElement;
+  /** 当前画布的显示尺寸和安全区 */
+  screenSize(): ScreenSize;
+  /** 读取本地存储；不可用时返回 null */
+  storage(): KeyValueStorage | null;
+  /** 监听画布尺寸变化 */
+  onResize(listener: () => void): void;
+  /** 监听按下事件，坐标是相对画布左上角的 CSS 像素 */
+  onTap(listener: (x: number, y: number) => void): void;
+  /** 轻震动反馈，用于成功抽出和失误 */
+  vibrate(kind: 'light' | 'heavy'): void;
+  /** 开启分享，title 是默认分享标题 */
+  enableShare(title: string): void;
+  /** 显示运行错误；浏览器输出到控制台，小游戏弹窗提示 */
+  reportError(message: string): void;
+}

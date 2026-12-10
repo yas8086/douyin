@@ -1,12 +1,13 @@
 import type { LevelDef } from './types.js';
+import { GENERATED_LEVELS } from './levels.generated.js';
 
 /**
- * 原型的 10 个关卡，木条数量和清空所需的轮数都随序号递增。
+ * 原型的 10 个手工关卡，木条数量和清空所需的轮数都随序号递增。
  * 坐标 x 为列，y 为行，都从 0 开始。
  * 除第 1 关外，每关开局只有一根木条能抽出。
  * 木条按抽出的先后编号，同一轮抽出的木条编号相邻。
  */
-export const LEVELS: LevelDef[] = [
+export const TUTORIAL_LEVELS: LevelDef[] = [
   // 第 1 关：4 根木条，全部能直接抽出，清空需要 1 轮
   {
     index: 1,
@@ -165,3 +166,6 @@ export const LEVELS: LevelDef[] = [
     ],
   },
 ];
+
+/** 全部 500 个关卡：前 10 关为手工教学关，第 11-500 关由脚本生成 */
+export const LEVELS: LevelDef[] = [...TUTORIAL_LEVELS, ...GENERATED_LEVELS];

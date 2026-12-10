@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "build": "tsc",
+    "build:minigame": "node scripts/build-minigame.mjs",
+    "gen:levels": "tsc && node scripts/generate-levels.mjs",
     "test": "tsc && node --test tests/*.test.mjs"
   },
   "devDependencies": {
