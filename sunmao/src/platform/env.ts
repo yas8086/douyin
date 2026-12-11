@@ -15,6 +15,16 @@ export interface ScreenSize {
 /** 音效类型 */
 export type SoundKind = 'pull' | 'bump' | 'clear';
 
+/** 指针事件的阶段：按下、移动、抬起（含取消） */
+export type PointerPhase = 'down' | 'move' | 'up';
+
+/** 一次指针采样，坐标是相对画布左上角的 CSS 像素 */
+export interface PointerSample {
+  readonly phase: PointerPhase;
+  readonly x: number;
+  readonly y: number;
+}
+
 /**
  * 游戏运行环境：浏览器和抖音小游戏分别实现。
  * 渲染、输入和存档只依赖这个接口，不直接访问 window、document 或 tt。
@@ -22,14 +32,16 @@ export type SoundKind = 'pull' | 'bump' | 'clear';
 export interface Env {
   /** 主画布，在抖音小游戏中是上屏画布 */
   readonly canvas: HTMLCanvasElement;
+  /** 创建一块离屏画布；在抖音小游戏里第二次调用 createCanvas 得到的就是离屏画布 */
+  createCanvas(): HTMLCanvasElement;
   /** 当前画布的显示尺寸和安全区，每次调用都返回最新值 */
   screenSize(): ScreenSize;
   /** 读取本地存储；不可用时返回 null */
   storage(): KeyValueStorage | null;
   /** 监听画布尺寸变化 */
   onResize(listener: () => void): void;
-  /** 监听按下事件，坐标是相对画布左上角的 CSS 像素 */
-  onTap(listener: (x: number, y: number) => void): void;
+  /** 监听指针事件，坐标是相对画布左上角的 CSS 像素 */
+  onPointer(listener: (sample: PointerSample) => void): void;
   /** 轻震动反馈，用于成功抽出和失误 */
   vibrate(kind: 'light' | 'heavy'): void;
   /** 播放音效；不支持或播放失败时静默忽略 */

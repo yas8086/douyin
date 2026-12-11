@@ -1,6 +1,6 @@
 import { LOGICAL_W } from '../render/renderer.js';
 import { browserStorage } from '../storage.js';
-import type { Env, SoundKind } from './env.js';
+import type { Env, PointerPhase, SoundKind } from './env.js';
 
 /** 网页预览保持 9:16 的竖屏比例 */
 const DESIGN_H = 640;
@@ -23,6 +23,7 @@ export function createBrowserEnv(): Env {
 
   return {
     canvas,
+    createCanvas: () => document.createElement('canvas'),
     screenSize() {
       const maxW = window.innerWidth;
       const maxH = window.innerHeight;
@@ -44,12 +45,19 @@ export function createBrowserEnv(): Env {
     onResize(listener) {
       window.addEventListener('resize', listener);
     },
-    onTap(listener) {
+    onPointer(listener) {
+      const emit = (phase: PointerPhase, event: PointerEvent): void => {
+        const rect = canvas.getBoundingClientRect();
+        listener({ phase, x: event.clientX - rect.left, y: event.clientY - rect.top });
+      };
       canvas.addEventListener('pointerdown', (event) => {
         event.preventDefault();
-        const rect = canvas.getBoundingClientRect();
-        listener(event.clientX - rect.left, event.clientY - rect.top);
+        emit('down', event);
       });
+      // 移动和抬起挂在 window 上，拖出画布也能继续
+      window.addEventListener('pointermove', (event) => emit('move', event));
+      window.addEventListener('pointerup', (event) => emit('up', event));
+      window.addEventListener('pointercancel', (event) => emit('up', event));
     },
     vibrate(kind) {
       try {

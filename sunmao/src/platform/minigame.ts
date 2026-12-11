@@ -1,5 +1,5 @@
 import type { KeyValueStorage } from '../storage.js';
-import type { Env, ScreenSize, SoundKind } from './env.js';
+import type { Env, PointerPhase, ScreenSize, SoundKind } from './env.js';
 
 /** 抖音小游戏画布，只声明游戏用到的部分 */
 interface TtCanvas {
@@ -51,6 +51,9 @@ interface TtApi {
   getStorageSync(key: string): unknown;
   setStorageSync(key: string, value: unknown): void;
   onTouchStart(listener: (event: TtTouchEvent) => void): void;
+  onTouchMove(listener: (event: TtTouchEvent) => void): void;
+  onTouchEnd(listener: (event: TtTouchEvent) => void): void;
+  onTouchCancel(listener: (event: TtTouchEvent) => void): void;
   onWindowResize?(listener: () => void): void;
   vibrateShort?(options: { type?: 'light' | 'medium' | 'heavy' }): void;
   createInnerAudioContext?(): TtInnerAudioContext;
@@ -118,24 +121,30 @@ export function createMinigameEnv(): Env {
 
   return {
     canvas: canvas as unknown as HTMLCanvasElement,
+    // 第二次调用创建的是离屏画布，这里用来放 WebGL 渲染结果
+    createCanvas: () => api.createCanvas() as unknown as HTMLCanvasElement,
     screenSize: () => readScreenSize(api.getSystemInfoSync()),
     storage: () => storage,
     onResize(listener) {
       api.onWindowResize?.(listener);
     },
-    onTap(listener) {
-      api.onTouchStart((event) => {
+    onPointer(listener) {
+      const emit = (phase: PointerPhase, event: TtTouchEvent): void => {
         try {
           const touch = event.touches?.[0] ?? event.changedTouches?.[0];
           if (touch === undefined) return;
           // 部分机型只提供 pageX/pageY，坐标兜底后再交给游戏
           const x = touch.clientX ?? touch.pageX;
           const y = touch.clientY ?? touch.pageY;
-          if (typeof x === 'number' && typeof y === 'number') listener(x, y);
+          if (typeof x === 'number' && typeof y === 'number') listener({ phase, x, y });
         } catch (error) {
           console.error('[sunmao] touch error', error);
         }
-      });
+      };
+      api.onTouchStart((event) => emit('down', event));
+      api.onTouchMove((event) => emit('move', event));
+      api.onTouchEnd((event) => emit('up', event));
+      api.onTouchCancel((event) => emit('up', event));
     },
     vibrate(kind) {
       try {

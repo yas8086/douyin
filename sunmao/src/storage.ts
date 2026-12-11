@@ -12,14 +12,14 @@ export interface KeyValueStorage {
   setItem(key: string, value: string): void;
 }
 
-/** 读取存档；存储不可用或内容损坏时，按没有任何进度处理 */
-export function loadProgress(storage: KeyValueStorage | null): Progress {
+/** 读取存档；存储不可用或内容损坏时，按没有任何进度处理。key 区分不同玩法的存档 */
+export function loadProgress(storage: KeyValueStorage | null, key = STORAGE_KEY): Progress {
   const empty: Progress = { stars: {} };
   if (storage === null) return empty;
 
   let raw: string | null;
   try {
-    raw = storage.getItem(STORAGE_KEY);
+    raw = storage.getItem(key);
   } catch {
     return empty;
   }
@@ -47,11 +47,11 @@ export function loadProgress(storage: KeyValueStorage | null): Progress {
   }
 }
 
-/** 保存存档；写入失败时忽略，不影响游戏运行 */
-export function saveProgress(storage: KeyValueStorage | null, progress: Progress): void {
+/** 保存存档；写入失败时忽略，不影响游戏运行。key 区分不同玩法的存档 */
+export function saveProgress(storage: KeyValueStorage | null, progress: Progress, key = STORAGE_KEY): void {
   if (storage === null) return;
   try {
-    storage.setItem(STORAGE_KEY, JSON.stringify(progress));
+    storage.setItem(key, JSON.stringify(progress));
   } catch {
     // 本地存储不可用时放弃保存
   }
