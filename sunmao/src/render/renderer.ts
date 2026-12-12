@@ -62,6 +62,8 @@ export interface Layout {
   homeTip: Rect;
   /** 游戏内返回工坊首页的按钮 */
   homeBackBtn: Rect;
+  /** 「小识」说明面板：从标题栏下方一直铺到操作提示上方 */
+  infoPanel: Rect;
   levelsTitleY: number;
   levelsStarsY: number;
   /** 关卡列表面板的上一页、下一页按钮 */
@@ -174,6 +176,12 @@ export function computeLayout(
       h: tipH,
     },
     homeBackBtn: { x: 16, y: top + 10, w: 68, h: 36 },
+    infoPanel: {
+      x: boardX,
+      y: top + 56,
+      w: boardSize,
+      h: Math.max(boardSize, hintY - 20 - (top + 56)),
+    },
     soundBtn: { x: 16, y: top + 10, w: 88, h: 34 },
     levelsTitleY: boardY + 28,
     levelsStarsY: boardY + boardSize - 12,

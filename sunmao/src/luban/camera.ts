@@ -27,9 +27,9 @@ export const PITCH_MIN = (12 * Math.PI) / 180;
 /** 俯仰角上限，78° */
 export const PITCH_MAX = (78 * Math.PI) / 180;
 /** 缩放下限 */
-export const ZOOM_MIN = 0.8;
+export const ZOOM_MIN = 0.6;
 /** 缩放上限 */
-export const ZOOM_MAX = 1.6;
+export const ZOOM_MAX = 2.2;
 
 /** 默认方位角，35° */
 const DEFAULT_YAW = (35 * Math.PI) / 180;

@@ -1,3 +1,4 @@
+import type { Point } from '../core/types.js';
 import type { KeyValueStorage } from '../storage.js';
 import type { Env, PointerPhase, ScreenSize, SoundKind } from './env.js';
 
@@ -71,6 +72,14 @@ function ttApi(): TtApi {
   return tt;
 }
 
+/** 触点坐标；部分机型只提供 pageX/pageY，取不到坐标时返回 null */
+function touchPoint(touch: TtTouch): Point | null {
+  const x = touch.clientX ?? touch.pageX;
+  const y = touch.clientY ?? touch.pageY;
+  if (typeof x !== 'number' || typeof y !== 'number') return null;
+  return { x, y };
+}
+
 /**
  * 限制画布像素比，避免高分辨率真机上画布缓冲区过大导致内存问题。
  * 最多使用 2 倍像素比，并保证总像素数不超过约 400 万。
@@ -131,12 +140,15 @@ export function createMinigameEnv(): Env {
     onPointer(listener) {
       const emit = (phase: PointerPhase, event: TtTouchEvent): void => {
         try {
-          const touch = event.touches?.[0] ?? event.changedTouches?.[0];
-          if (touch === undefined) return;
-          // 部分机型只提供 pageX/pageY，坐标兜底后再交给游戏
-          const x = touch.clientX ?? touch.pageX;
-          const y = touch.clientY ?? touch.pageY;
-          if (typeof x === 'number' && typeof y === 'number') listener({ phase, x, y });
+          // 抬起时 touches 里已经没有离开的那根手指，主坐标从 changedTouches 里取
+          const primary = touchPoint(event.touches?.[0] ?? event.changedTouches?.[0] ?? {});
+          if (primary === null) return;
+          const touches: Point[] = [];
+          for (const touch of event.touches ?? []) {
+            const point = touchPoint(touch);
+            if (point !== null) touches.push(point);
+          }
+          listener({ phase, x: primary.x, y: primary.y, touches });
         } catch (error) {
           console.error('[sunmao] touch error', error);
         }

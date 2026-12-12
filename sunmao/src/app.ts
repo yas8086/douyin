@@ -206,12 +206,13 @@ export function startGame(env: Env): void {
   env.onPointer((sample) => {
     try {
       const p = renderer.toLogical(sample.x, sample.y);
+      const touches = sample.touches.map((t) => renderer.toLogical(t.x, t.y));
       if (game === null) {
         if (sample.phase === 'down') onHomePointer(p);
         return;
       }
-      if (sample.phase === 'down') game.onPointer(p);
-      else if (sample.phase === 'move') game.onPointerMove(p);
+      if (sample.phase === 'down') game.onPointer(p, touches);
+      else if (sample.phase === 'move') game.onPointerMove(p, touches);
       else game.onPointerUp();
     } catch (error) {
       reportError(error);

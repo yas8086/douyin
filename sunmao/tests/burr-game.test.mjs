@@ -4,7 +4,7 @@ import { createLubanGame, infoButtonRect, lockViewport, viewButtons } from '../b
 import { computeLayout, levelButtonRect } from '../build/render/renderer.js';
 import { BURR_LEVELS } from '../build/luban/levels.js';
 import { Board } from '../build/luban/board.js';
-import { createCamera, flipCamera, project, rotateCamera } from '../build/luban/camera.js';
+import { ZOOM_MAX, ZOOM_MIN, createCamera, flipCamera, project, rotateCamera } from '../build/luban/camera.js';
 import { collectFaces } from '../build/luban/mesh.js';
 import { pickPiece, pullDirection } from '../build/luban/pick.js';
 import { INFO_PAGES, infoLayout } from '../build/luban/info.js';
@@ -12,10 +12,16 @@ import { loadProgress, STORAGE_KEY } from '../build/storage.js';
 
 /** 卷二进度在本地存储中的键 */
 const BURR_KEY = 'sunmao-workshop-burr-progress-v1';
+/** 「怎么玩」是否已经自动展示过的标记 */
+const GUIDE_KEY = 'sunmao-workshop-burr-guide-v1';
 /** 进入关卡后的输入锁时长，单位毫秒 */
 const INPUT_LOCK = 250;
 /** 提示高亮的持续时间，单位毫秒 */
 const HINT_DURATION = 2500;
+/** 挡路木条发红的持续时间，单位毫秒 */
+const BLOCK_DURATION = 1500;
+/** 展开视图里每根木条沿长轴错开的距离 */
+const EXPLODE_GAP = 1.4;
 /** 每页关卡数 */
 const PAGE_SIZE = 15;
 
@@ -77,13 +83,17 @@ function fakeCanvas(texts) {
   });
 }
 
-/** 创建一个带假渲染器、内存存储和假宿主的玩法模块 */
-function createSession(seed = []) {
+/**
+ * 创建一个带假渲染器、内存存储和假宿主的玩法模块。
+ * 默认已经看过「怎么玩」，这样进入关卡后停在游戏画面上。
+ */
+function createSession(seed = [], { guideSeen = true } = {}) {
   const layout = computeLayout(360, 640, 0, 0);
   const texts = [];
   const ctx = fakeCanvas(texts);
   const renderer = {
     layout,
+    pixelScale: 1,
     drawWith(draw) {
       draw(ctx, layout);
     },
@@ -92,6 +102,7 @@ function createSession(seed = []) {
     },
   };
   const store = new Map(seed);
+  if (guideSeen) store.set(GUIDE_KEY, '1');
   const storage = {
     getItem(key) {
       return store.has(key) ? store.get(key) : null;
@@ -137,7 +148,7 @@ function createSession(seed = []) {
     },
     /** 按下并抬起，视为一次点击 */
     tap(p) {
-      game.onPointer(p);
+      game.onPointer(p, [p]);
       game.onPointerUp();
     },
     tapRect(r) {
@@ -157,27 +168,30 @@ function settle(s) {
 }
 
 /** 按测试里跟踪的相机拼出拾取用的锁体状态 */
-function lockView(level, mirror) {
+function lockView(level, mirror, poses = new Map()) {
   return {
     size: level.size,
     pieces: level.pieces,
     removed: mirror.removedIds,
-    poses: new Map(),
+    poses,
     hintId: null,
     hintDir: null,
     hintPulse: 0,
+    blockIds: [],
+    blockPulse: 0,
   };
 }
 
 /**
  * 在给定相机下找一个能点中 pieceId 且抽出方向为 dir 的位置。
  * 只接受位于三维视图内、不压住视口按钮、并且拾取结果确实是这根木条这个方向的点。
+ * extra 是展开视图里锁体多占的长度，与模块里的视口保持一致。
  */
-function findClickPoint(s, view, camera, pieceId, dir) {
+function findClickPoint(s, view, camera, pieceId, dir, extra = 0) {
   const piece = view.pieces.find((p) => p.id === pieceId);
   assert.ok(piece !== undefined, `关卡里没有木条 ${pieceId}`);
   const board = s.layout.board;
-  const vp = lockViewport(board, view.size);
+  const vp = lockViewport(board, view.size, extra);
   const buttons = Object.values(viewButtons(s.layout));
   for (const face of collectFaces(view)) {
     if (face.pieceId !== pieceId) continue;
@@ -199,8 +213,9 @@ function rotateTo(s, target) {
   const dy = (target.pitch - s.cam.pitch) / ROTATE_SPEED;
   if (Math.hypot(dx, dy) < 1) return;
   const p = s.center(s.layout.board);
-  s.game.onPointer(p);
-  s.game.onPointerMove({ x: p.x + dx, y: p.y + dy });
+  const q = { x: p.x + dx, y: p.y + dy };
+  s.game.onPointer(p, [p]);
+  s.game.onPointerMove(q, [q]);
   s.game.onPointerUp();
   s.cam = rotateCamera(s.cam, dx, dy);
 }
@@ -234,13 +249,13 @@ function findBlocked(level, mirror) {
 }
 
 /** 找一根当前被挡住、并且在给定相机下点得到的木条，返回它的编号、方向和点击位置 */
-function findBlockedClick(s, level, mirror, camera) {
-  const view = lockView(level, mirror);
+function findBlockedClick(s, level, mirror, camera, { view, extra } = {}) {
+  const target = view ?? lockView(level, mirror);
   for (const piece of level.pieces) {
     if (mirror.isRemoved(piece.id)) continue;
     for (const dir of [1, -1]) {
       if (mirror.canPull(piece.id, dir)) continue;
-      const point = findClickPoint(s, view, camera, piece.id, dir);
+      const point = findClickPoint(s, target, camera, piece.id, dir, extra);
       if (point !== null) return { id: piece.id, dir, point };
     }
   }
@@ -275,6 +290,11 @@ test('进入第 1 关后依次点击可抽木条直到通关：结算面板、�
     mistakes: 0,
     totalStars: 0,
     hint: false,
+    blocked: [],
+    zoom: 1,
+    exploded: false,
+    moving: null,
+    view: { removed: [], poses: [] },
   });
   assert.equal(s.log.titles.at(-1), '榫卯工坊 · 鲁班锁 第 1 关');
 
@@ -309,6 +329,37 @@ test('进入第 1 关后依次点击可抽木条直到通关：结算面板、�
   assert.ok(texts.includes('下一关'));
 });
 
+test('抽出动画：滑出的木条在动画期间仍然画出来，播完之后才消失', () => {
+  const s = createSession();
+  const level = BURR_LEVELS[0];
+  s.game.enter();
+  advance(INPUT_LOCK + 50);
+  const mirror = new Board(level);
+  const move = mirror.pullable()[0];
+  clickPiece(s, level, mirror, move.id, move.dir);
+  assert.equal(mirror.remove(move.id, move.dir), true);
+
+  // 动画刚开始：木条已经记入台面的移除列表，但视图里仍然画着它，并带着位移
+  let state = s.game.debugState();
+  assert.equal(state.moving, 'out');
+  assert.equal(state.view.removed.includes(move.id), false);
+  assert.deepEqual(state.view.poses.map(([id]) => id), [move.id]);
+  // 动画期间持续重绘
+  assert.equal(s.game.update(), true);
+  advance(100);
+  state = s.game.debugState();
+  assert.equal(state.moving, 'out');
+  assert.equal(state.view.poses[0][1] > 0, true, '滑出的木条应该已经离开原位');
+  assert.equal(s.game.update(), true);
+
+  // 播完之后木条才从视图里消失
+  settle(s);
+  state = s.game.debugState();
+  assert.equal(state.moving, null);
+  assert.equal(state.view.removed.includes(move.id), true);
+  assert.deepEqual(state.view.poses, []);
+});
+
 test('点击被挡木条：失误加 1，播放被挡音效与重震动，木条留在原位', () => {
   const s = createSession();
   const level = BURR_LEVELS[0];
@@ -331,6 +382,32 @@ test('点击被挡木条：失误加 1，播放被挡音效与重震动，木条
   assert.equal(s.game.debugState().panel, 'none');
   assert.equal(s.game.debugState().remaining, level.pieces.length);
   assert.equal(mirror.isRemoved(blocked.id), false);
+});
+
+test('被挡时挡路的木条发红，1.5 秒后消失；底部提示说明先拆它', () => {
+  const s = createSession();
+  const level = BURR_LEVELS[0];
+  s.game.enter();
+  advance(INPUT_LOCK + 50);
+  const mirror = new Board(level);
+  const blocked = findBlockedClick(s, level, mirror, createCamera());
+  const expected = mirror.pullResult(blocked.id, blocked.dir).blockedBy;
+  assert.ok(expected.length > 0, '被挡的木条应该给出挡路的木条');
+
+  s.tap(blocked.point);
+  assert.deepEqual(s.game.debugState().blocked, [...expected]);
+  // 回弹动画已经播完，红光还在，继续重绘
+  advance(1000);
+  assert.equal(s.game.update(), true);
+  s.game.draw();
+  assert.ok(s.drawnTexts().includes('被发红的木条挡住了，先拆掉它'));
+
+  // 红光到期后补画一帧，之后回到空闲
+  advance(BLOCK_DURATION);
+  assert.deepEqual(s.game.debugState().blocked, []);
+  assert.equal(s.game.update(), true);
+  s.game.draw();
+  assert.equal(s.game.update(), false);
 });
 
 test('动画期间不接受操作', () => {
@@ -363,6 +440,7 @@ test('提示：出现高亮，2.5 秒后消失；空闲时不再重绘', () => {
   // 带提示的一帧要能画出来
   assert.equal(s.game.update(), true);
   s.game.draw();
+  assert.ok(s.drawnTexts().includes('发光的木条能抽出：点它靠近箭头的一端'));
 
   advance(HINT_DURATION - 1);
   assert.equal(s.game.debugState().hint, true);
@@ -522,11 +600,31 @@ test('全部通关时首页入口回到第 1 关', () => {
   assert.equal(s.game.debugState().level, 1);
 });
 
+test('第一次进入自动打开「怎么玩」，关闭后不再自动打开', () => {
+  const s = createSession([], { guideSeen: false });
+  s.game.enter();
+  assert.equal(s.game.debugState().panel, 'info');
+  assert.equal(s.store.get(GUIDE_KEY), '1');
+  s.game.draw();
+  assert.ok(s.drawnTexts().includes('怎么玩'));
+
+  // 关闭后可以正常游玩
+  advance(INPUT_LOCK + 50);
+  s.tapRect(infoLayout(s.layout.infoPanel, 0).close);
+  assert.equal(s.game.debugState().panel, 'none');
+
+  // 再次进入不再自动打开
+  s.game.leave();
+  s.game.enter();
+  assert.equal(s.game.debugState().panel, 'none');
+});
+
 test('说明面板：打开、翻页、关闭，不影响当前关卡', () => {
   const s = createSession();
   const level = BURR_LEVELS[0];
   s.game.enter();
   advance(INPUT_LOCK + 50);
+  const panel = s.layout.infoPanel;
 
   s.tapRect(infoButtonRect(s.layout, 1));
   assert.equal(s.game.debugState().panel, 'info');
@@ -534,13 +632,13 @@ test('说明面板：打开、翻页、关闭，不影响当前关卡', () => {
   assert.ok(s.drawnTexts().includes(INFO_PAGES[0].title));
 
   // 首页没有上一页
-  const first = infoLayout(s.layout.board, 0);
+  const first = infoLayout(panel, 0);
   assert.equal(first.prev, null);
   s.tapRect(first.next);
   s.game.draw();
   assert.ok(s.drawnTexts().includes(INFO_PAGES[1].title));
 
-  const second = infoLayout(s.layout.board, 1);
+  const second = infoLayout(panel, 1);
   s.tapRect(second.prev);
   s.game.draw();
   assert.ok(s.drawnTexts().includes(INFO_PAGES[0].title));
@@ -548,7 +646,7 @@ test('说明面板：打开、翻页、关闭，不影响当前关卡', () => {
   // 一路翻到末页，末页没有下一页
   let page = 0;
   for (;;) {
-    const buttons = infoLayout(s.layout.board, page);
+    const buttons = infoLayout(panel, page);
     if (buttons.next === null) break;
     s.tapRect(buttons.next);
     page++;
@@ -557,11 +655,30 @@ test('说明面板：打开、翻页、关闭，不影响当前关卡', () => {
   s.game.draw();
   assert.ok(s.drawnTexts().includes(INFO_PAGES[INFO_PAGES.length - 1].title));
 
-  s.tapRect(infoLayout(s.layout.board, page).close);
+  s.tapRect(infoLayout(panel, page).close);
   assert.equal(s.game.debugState().panel, 'none');
   assert.equal(s.game.debugState().level, 1);
   assert.equal(s.game.debugState().remaining, level.pieces.length);
   assert.equal(s.game.debugState().mistakes, 0);
+});
+
+test('小识：带演示的一页持续重绘，其余页面空闲时不重绘', () => {
+  const s = createSession();
+  s.game.enter();
+  advance(INPUT_LOCK + 50);
+  const panel = s.layout.infoPanel;
+
+  s.tapRect(infoButtonRect(s.layout, 1));
+  s.game.draw();
+  assert.equal(s.game.update(), false);
+
+  // 翻到带演示的一页：演示一直在播放，需要持续重绘
+  const demoPage = INFO_PAGES.findIndex((page) => page.demo === true);
+  for (let page = 0; page < demoPage; page++) s.tapRect(infoLayout(panel, page).next);
+  assert.notEqual(infoLayout(panel, demoPage).demo, null);
+  assert.equal(s.game.update(), true);
+  s.game.draw();
+  assert.ok(s.drawnTexts().includes(INFO_PAGES[demoPage].title));
 });
 
 test('卷二进度使用独立存档键，与卷一互不干扰', () => {
@@ -597,28 +714,129 @@ test('拖动旋转视角：超过阈值的拖动不触发点击，小幅移动�
 
   // 拖动超过阈值：视角转动，不触发点击
   const dx = 40;
-  s.game.onPointer(p);
-  s.game.onPointerMove({ x: p.x + dx, y: p.y });
+  const q = { x: p.x + dx, y: p.y };
+  s.game.onPointer(p, [p]);
+  s.game.onPointerMove(q, [q]);
   s.game.onPointerUp();
   assert.equal(s.game.debugState().mistakes, 0);
   assert.equal(s.game.debugState().remaining, level.pieces.length);
 
   // 视角确实转了：按转动后的相机找位置才点得中
-  const q = findBlockedClick(s, level, mirror, rotateCamera(createCamera(), dx, 0)).point;
-  s.tap(q);
+  const r = findBlockedClick(s, level, mirror, rotateCamera(createCamera(), dx, 0)).point;
+  s.tap(r);
   assert.equal(s.game.debugState().mistakes, 1);
   settle(s);
 
   // 复位后，小幅移动（不超过阈值）仍然按点击处理
   s.tapRect(viewButtons(s.layout).reset);
   const again = findBlockedClick(s, level, mirror, createCamera()).point;
-  s.game.onPointer(again);
-  s.game.onPointerMove({ x: again.x + 3, y: again.y + 2 });
+  const wobble = { x: again.x + 6, y: again.y + 4 };
+  s.game.onPointer(again, [again]);
+  s.game.onPointerMove(wobble, [wobble]);
   s.game.onPointerUp();
   assert.equal(s.game.debugState().mistakes, 2);
 });
 
-test('视口按钮按点击处理：翻转、缩放循环、复位', () => {
+test('捏合缩放：两指张开放大、收拢缩小，抬起不触发点击', () => {
+  const s = createSession();
+  const level = BURR_LEVELS[0];
+  s.game.enter();
+  advance(INPUT_LOCK + 50);
+  const mirror = new Board(level);
+  const p = findBlockedClick(s, level, mirror, createCamera()).point;
+
+  /** 两根手指分别位于 p 左右两侧 offset 处 */
+  const fingers = (offset) => [
+    { x: p.x - offset, y: p.y },
+    { x: p.x + offset, y: p.y },
+  ];
+
+  // 第一根手指按下，随后第二根手指按下：间距 40
+  s.game.onPointer(p, [p]);
+  s.game.onPointerMove(p, fingers(20));
+  s.game.onPointer(p, fingers(20));
+  // 张开到间距 80：放大 2 倍
+  s.game.onPointerMove(p, fingers(40));
+  assert.equal(s.game.debugState().zoom, 2);
+  // 收拢到间距 60：缩小到 1.5 倍
+  s.game.onPointerMove(p, fingers(30));
+  assert.equal(s.game.debugState().zoom, 1.5);
+  // 一直收拢到下限，一直张开到上限
+  s.game.onPointerMove(p, fingers(3));
+  assert.equal(s.game.debugState().zoom, ZOOM_MIN);
+  s.game.onPointerMove(p, fingers(300));
+  assert.equal(s.game.debugState().zoom, ZOOM_MAX);
+
+  // 抬起第一根手指，剩下的那根手指移动、再抬起：都不触发点击
+  s.game.onPointerUp();
+  const rest = { x: p.x + 300, y: p.y };
+  s.game.onPointerMove(rest, [rest]);
+  s.game.onPointerUp();
+  assert.equal(s.game.debugState().mistakes, 0);
+  assert.equal(s.game.debugState().remaining, level.pieces.length);
+});
+
+test('放大、缩小按钮：倍数按 1.25 递增并钳制在范围内，复位回到 1', () => {
+  const s = createSession();
+  s.game.enter();
+  advance(INPUT_LOCK + 50);
+  const buttons = viewButtons(s.layout);
+
+  /** 点一下按钮，等过渡播完，读出最终的倍数 */
+  function zoomAfter(r) {
+    s.tapRect(r);
+    advance(1000);
+    s.game.update();
+    return s.game.debugState().zoom;
+  }
+
+  assert.equal(zoomAfter(buttons.zoomIn), 1.25);
+  assert.equal(zoomAfter(buttons.zoomIn), 1.5625);
+  // 一直放大到上限
+  let zoom = 1.5625;
+  while (zoom < ZOOM_MAX) zoom = zoomAfter(buttons.zoomIn);
+  assert.equal(zoom, ZOOM_MAX);
+  // 已经在上限时再点放大没有任何变化
+  assert.equal(zoomAfter(buttons.zoomIn), ZOOM_MAX);
+
+  // 复位回到默认倍数
+  s.tapRect(buttons.reset);
+  assert.equal(s.game.debugState().zoom, 1);
+
+  // 一直缩小到下限
+  zoom = 1;
+  while (zoom > ZOOM_MIN) zoom = zoomAfter(buttons.zoomOut);
+  assert.equal(zoom, ZOOM_MIN);
+});
+
+test('按钮上按下后小幅移动仍然触发按钮，拖走则不触发', () => {
+  const s = createSession();
+  s.game.enter();
+  advance(INPUT_LOCK + 50);
+  const buttons = viewButtons(s.layout);
+  const p = s.center(buttons.zoomIn);
+
+  // 按下「放大」后手指晃动 20 像素：抬起时仍然算点击
+  const wobble = { x: p.x + 20, y: p.y + 5 };
+  s.game.onPointer(p, [p]);
+  s.game.onPointerMove(wobble, [wobble]);
+  s.game.onPointerUp();
+  advance(1000);
+  s.game.update();
+  assert.equal(s.game.debugState().zoom, 1.25);
+
+  // 拖走 40 像素：不算点击
+  s.tapRect(buttons.reset);
+  const away = { x: p.x + 40, y: p.y };
+  s.game.onPointer(p, [p]);
+  s.game.onPointerMove(away, [away]);
+  s.game.onPointerUp();
+  advance(1000);
+  s.game.update();
+  assert.equal(s.game.debugState().zoom, 1);
+});
+
+test('视口按钮按点击处理：翻转、展开、复位', () => {
   const s = createSession();
   const level = BURR_LEVELS[0];
   s.game.enter();
@@ -628,16 +846,17 @@ test('视口按钮按点击处理：翻转、缩放循环、复位', () => {
   let mistakes = 0;
 
   /** 在给定相机下点一根被挡的木条，失误次数应该加 1 */
-  function tapBlocked(camera) {
-    s.tap(findBlockedClick(s, level, mirror, camera).point);
+  function tapBlocked(camera, options) {
+    s.tap(findBlockedClick(s, level, mirror, camera, options).point);
     assert.equal(s.game.debugState().mistakes, ++mistakes);
     settle(s);
   }
 
-  // 在按钮上按下再拖走：算拖动，不触发按钮
+  // 在按钮上按下再拖走：算拖走，不触发按钮
   const flip = s.center(buttons.flip);
-  s.game.onPointer(flip);
-  s.game.onPointerMove({ x: flip.x + 40, y: flip.y });
+  const away = { x: flip.x + 40, y: flip.y };
+  s.game.onPointer(flip, [flip]);
+  s.game.onPointerMove(away, [away]);
   s.game.onPointerUp();
   tapBlocked(createCamera());
 
@@ -645,17 +864,51 @@ test('视口按钮按点击处理：翻转、缩放循环、复位', () => {
   s.tapRect(buttons.flip);
   tapBlocked(flipCamera(createCamera()));
 
-  // 缩放按 1 → 1.25 → 1.5 → 0.8 → 1 循环
+  // 展开后木条沿长轴错开，按模块给出的位移找位置，仍然点得中
   s.tapRect(buttons.reset);
-  for (const zoom of [1.25, 1.5, 0.8, 1]) {
-    s.tapRect(buttons.zoom);
-    tapBlocked({ ...createCamera(), zoom });
-  }
+  s.tapRect(buttons.explode);
+  assert.equal(s.game.debugState().exploded, true);
+  settle(s);
+  const poses = new Map(s.game.debugState().view.poses.map(([id, offset]) => [id, { offset, alpha: 1 }]));
+  tapBlocked(createCamera(), { view: lockView(level, mirror, poses), extra: 2 * EXPLODE_GAP });
 
-  // 复位回到默认视角
+  // 收拢、翻转后复位，回到默认视角
+  s.tapRect(buttons.explode);
+  settle(s);
+  assert.deepEqual(s.game.debugState().view.poses, []);
   s.tapRect(buttons.flip);
   s.tapRect(buttons.reset);
   tapBlocked(createCamera());
+});
+
+test('展开视图：同一方向的木条一正一负错开，收拢后回到原位', () => {
+  const s = createSession();
+  const level = BURR_LEVELS[0];
+  s.game.enter();
+  advance(INPUT_LOCK + 50);
+  const buttons = viewButtons(s.layout);
+  const all = level.pieces.map((p) => p.id).sort((a, b) => a - b);
+
+  s.tapRect(buttons.explode);
+  assert.equal(s.game.debugState().exploded, true);
+  // 过渡期间每一帧都重绘，全部木条都带着位移
+  advance(100);
+  assert.equal(s.game.update(), true);
+  assert.deepEqual(s.game.debugState().view.poses.map(([id]) => id), all);
+  settle(s);
+
+  const offsets = Object.fromEntries(s.game.debugState().view.poses);
+  for (const axis of ['x', 'y', 'z']) {
+    const pair = level.pieces.filter((p) => p.axis === axis);
+    assert.equal(pair.length, 2);
+    assert.equal(Math.abs(offsets[pair[0].id]), EXPLODE_GAP);
+    assert.equal(offsets[pair[0].id], -offsets[pair[1].id]);
+  }
+
+  s.tapRect(buttons.explode);
+  assert.equal(s.game.debugState().exploded, false);
+  settle(s);
+  assert.deepEqual(s.game.debugState().view.poses, []);
 });
 
 test('任意界面都可以回到工坊首页', () => {

@@ -3,10 +3,13 @@ import { totalStars, unlockedIndex } from '../core/progress.js';
 import type { Point, Rect } from '../core/types.js';
 import { Board } from '../luban/board.js';
 import {
+  ZOOM_MAX,
+  ZOOM_MIN,
   createCamera,
   flipCamera,
   resetCamera,
   rotateCamera,
+  zoomCamera,
   type Camera,
   type Viewport,
 } from '../luban/camera.js';
@@ -15,7 +18,7 @@ import { drawInfoPanel, infoLayout } from '../luban/info.js';
 import { BURR_LEVELS } from '../luban/levels.js';
 import { pickPiece } from '../luban/pick.js';
 import { drawHintArrow, type LockView, type PiecePose } from '../luban/render.js';
-import type { BurrLevelDef, Sign } from '../luban/types.js';
+import type { BurrLevelDef, BurrPieceDef, Sign } from '../luban/types.js';
 import { validateLevel } from '../luban/validate.js';
 import { hit, LEVEL_PAGE_SIZE, levelButtonRect, type Layout } from '../render/renderer.js';
 import {
@@ -27,35 +30,57 @@ import {
   roundRectPath,
 } from '../render/widgets.js';
 import { loadProgress, saveProgress, type Progress } from '../storage.js';
-import { DURATION } from '../ui/animation.js';
 import type { GameHost, GameModule, GameSummary } from './types.js';
 
 /** 卷二进度在本地存储中的键，与卷一互不干扰 */
 const PROGRESS_KEY = 'sunmao-workshop-burr-progress-v1';
+/** 第一次进入时自动打开「怎么玩」，看过之后不再自动打开 */
+const GUIDE_KEY = 'sunmao-workshop-burr-guide-v1';
 /** 提示高亮的持续时间，单位毫秒 */
 const HINT_DURATION = 2500;
+/** 挡路木条发红的持续时间，单位毫秒 */
+const BLOCK_DURATION = 1500;
 /** 结算面板星级弹出的持续时间，单位毫秒 */
 const RESULT_POP_DURATION = 420;
 /** 进入关卡后短暂忽略输入，避免同一次点击穿透到新台面 */
 const INPUT_LOCK = 250;
-/** 按下后累计位移超过这个逻辑像素数就算拖动，抬起时不再触发点击 */
-const DRAG_THRESHOLD = 6;
+/** 在三维视图里按下后，累计位移超过这个逻辑像素数就算拖动，抬起时不再触发点击 */
+const DRAG_THRESHOLD = 10;
+/** 在按钮上按下后，累计位移超过这个逻辑像素数就算拖走，抬起时不再触发按钮 */
+const TAP_SLOP = 30;
 /** 锁体占视口的比例 */
 const LOCK_FILL = 0.7;
+/** 木条滑出并淡出的时长，单位毫秒 */
+const SLIDE_OUT_MS = 420;
+/** 被挡木条滑到阻挡处的时长，单位毫秒 */
+const BUMP_OUT_MS = 160;
+/** 被挡木条弹回并抖动的时长，单位毫秒 */
+const BUMP_BACK_MS = 280;
 /** 被挡木条回弹时的抖动幅度，单位是网格单位 */
 const BUMP_SHAKE = 0.12;
-/** 缩放按钮循环的倍数 */
-const ZOOM_STEPS: readonly number[] = [1, 1.25, 1.5, 0.8];
+/** 缩放按钮每按一次的倍数，以及缩放过渡的时长 */
+const ZOOM_STEP = 1.25;
+const ZOOM_DURATION = 180;
+/** 展开视图里每根木条沿长轴错开的距离，单位是网格单位；以及展开、收拢的过渡时长 */
+const EXPLODE_GAP = 1.4;
+const EXPLODE_DURATION = 320;
 /** 视口内小按钮的宽高、间距和边距 */
-const VIEW_BTN_W = 56;
+const VIEW_BTN_W = 48;
 const VIEW_BTN_H = 28;
-const VIEW_BTN_GAP = 8;
+const VIEW_BTN_GAP = 6;
 const VIEW_BTN_MARGIN = 10;
 /** 「小识」按钮的宽度 */
 const INFO_BTN_W = 52;
+/** 小识里三维演示的节奏：装好停留、每根木条抽出的时长、拆完停留，单位都是毫秒 */
+const DEMO_HOLD_MS = 1800;
+const DEMO_PULL_MS = 900;
+const DEMO_EMPTY_MS = 1200;
 
 /** 当前面板 */
 type LubanPanel = 'none' | 'result' | 'levels' | 'info';
+
+/** 拖动或捏合作用在哪个三维视图上 */
+type ViewTarget = 'lock' | 'demo';
 
 /** 正在播放的动画：木条滑出并淡出，或滑到阻挡处后弹回 */
 interface Motion {
@@ -77,6 +102,14 @@ interface Motion {
   readonly onDone: () => void;
 }
 
+/** 一段数值过渡：缩放和展开都按时间插值 */
+interface Tween {
+  readonly from: number;
+  readonly to: number;
+  readonly start: number;
+  readonly duration: number;
+}
+
 /** 跳过数据有误的关卡，并说明原因 */
 function loadableLevels(): BurrLevelDef[] {
   return BURR_LEVELS.filter((level) => {
@@ -94,35 +127,73 @@ function easeOut(t: number): number {
   return 1 - (1 - t) * (1 - t);
 }
 
-/** 缩放按钮的下一个倍数：1 → 1.25 → 1.5 → 0.8 → 1 循环 */
-function nextZoom(current: number): number {
-  for (let i = 0; i < ZOOM_STEPS.length; i++) {
-    if (Math.abs(ZOOM_STEPS[i] - current) < 1e-6) return ZOOM_STEPS[(i + 1) % ZOOM_STEPS.length];
+/** 进度从 from 之后平滑升到 1，之前保持为 0 */
+function smooth(p: number, from: number): number {
+  const t = Math.min(1, Math.max(0, (p - from) / (1 - from)));
+  return t * t * (3 - 2 * t);
+}
+
+/** 两根手指之间的距离；不足两根手指时返回 0 */
+function spread(touches: readonly Point[]): number {
+  if (touches.length < 2) return 0;
+  return Math.hypot(touches[0].x - touches[1].x, touches[0].y - touches[1].y);
+}
+
+/** 推进一段过渡：返回这一帧的数值和剩余的过渡，过渡播完时后者为 null */
+function stepTween(tween: Tween, now: number): { value: number; rest: Tween | null } {
+  const p = Math.min(1, (now - tween.start) / tween.duration);
+  return {
+    value: tween.from + (tween.to - tween.from) * easeOut(p),
+    rest: p >= 1 ? null : tween,
+  };
+}
+
+/** 一把锁的一种拆解顺序：每次抽第一根能抽出的木条 */
+function solveOrder(level: BurrLevelDef): Array<{ id: number; dir: Sign; slide: number }> {
+  const board = new Board(level);
+  const order: Array<{ id: number; dir: Sign; slide: number }> = [];
+  while (!board.isClear()) {
+    const move = board.pullable()[0];
+    // 关卡无解时到此为止，演示只会拆到能拆的部分
+    if (move === undefined) break;
+    const { slide } = board.pullResult(move.id, move.dir);
+    board.remove(move.id, move.dir);
+    order.push({ id: move.id, dir: move.dir, slide });
   }
-  return ZOOM_STEPS[0];
+  return order;
 }
 
 /**
  * 三维视图的视口：投影中心取视图中心，
  * scale 让锁体包围盒的体对角线约占视口短边的 70%，任何角度下都留在视图内。
+ * extra 是展开视图里木条沿长轴多占的长度。
  */
-export function lockViewport(view: Rect, size: number): Viewport {
+export function lockViewport(view: Rect, size: number, extra = 0): Viewport {
   return {
     cx: view.x + view.w / 2,
     cy: view.y + view.h / 2,
-    scale: (Math.min(view.w, view.h) * LOCK_FILL) / (size * Math.sqrt(3)),
+    scale: (Math.min(view.w, view.h) * LOCK_FILL) / ((size + extra) * Math.sqrt(3)),
   };
 }
 
-/** 视口内的三个小按钮：左下角「翻转」，右下角「缩放」和「复位」 */
-export function viewButtons(layout: Layout): { flip: Rect; zoom: Rect; reset: Rect } {
+/** 视口内的五个小按钮：左下角「翻转」「展开」，右下角「缩小」「放大」「复位」 */
+export function viewButtons(layout: Layout): {
+  flip: Rect;
+  explode: Rect;
+  zoomOut: Rect;
+  zoomIn: Rect;
+  reset: Rect;
+} {
   const b = layout.board;
   const y = b.y + b.h - VIEW_BTN_MARGIN - VIEW_BTN_H;
   const right = b.x + b.w - VIEW_BTN_MARGIN - VIEW_BTN_W;
+  const step = VIEW_BTN_W + VIEW_BTN_GAP;
   return {
     flip: { x: b.x + VIEW_BTN_MARGIN, y, w: VIEW_BTN_W, h: VIEW_BTN_H },
-    zoom: { x: right, y, w: VIEW_BTN_W, h: VIEW_BTN_H },
-    reset: { x: right - VIEW_BTN_GAP - VIEW_BTN_W, y, w: VIEW_BTN_W, h: VIEW_BTN_H },
+    explode: { x: b.x + VIEW_BTN_MARGIN + step, y, w: VIEW_BTN_W, h: VIEW_BTN_H },
+    zoomOut: { x: right - step * 2, y, w: VIEW_BTN_W, h: VIEW_BTN_H },
+    zoomIn: { x: right - step, y, w: VIEW_BTN_W, h: VIEW_BTN_H },
+    reset: { x: right, y, w: VIEW_BTN_W, h: VIEW_BTN_H },
   };
 }
 
@@ -148,6 +219,9 @@ export function createLubanGame(host: GameHost): GameModule {
   if (levels.length === 0) throw new Error('没有可以游玩的关卡');
 
   const levelIndices = levels.map((level) => level.index);
+  /** 小识里演示用的锁：最后一把「钥匙」型六根，以及它的一种拆解顺序 */
+  const demoLevel = levels[levels.length - 1];
+  const demoOrder = solveOrder(demoLevel);
 
   let current = 0;
   let board = new Board(levels[0]);
@@ -163,13 +237,32 @@ export function createLubanGame(host: GameHost): GameModule {
   let hintId: number | null = null;
   let hintDir: Sign | null = null;
   let hintUntil = 0;
+  /** 挡住刚才那根木条的木条编号和过期时间 */
+  let blockIds: readonly number[] = [];
+  let blockUntil = 0;
   /** 结算面板出现的时间，用于星级弹出动画 */
   let resultShownAt = 0;
   let camera: Camera = createCamera();
+  /** 按钮触发的缩放过渡；捏合缩放直接生效 */
+  let zoomTween: Tween | null = null;
+  /** 展开视图是否打开、当前的展开程度（0 收拢，1 完全展开）和过渡 */
+  let exploded = false;
+  let explodeAmount = 0;
+  let explodeTween: Tween | null = null;
   /** 正在播放动画的木条；动画期间不接受操作 */
   let motion: Motion | null = null;
   /** 说明面板当前页码 */
   let infoPage = 0;
+  /** 说明面板里三维演示的相机和本轮开始的时间 */
+  let demoCamera: Camera = createCamera();
+  let demoStart = 0;
+  /** 「怎么玩」是否已经自动展示过 */
+  let guideSeen = false;
+  try {
+    guideSeen = host.storage?.getItem(GUIDE_KEY) === '1';
+  } catch {
+    // 存储不可用时按没看过处理，下次进入还会再展示
+  }
 
   /** 只在状态变化或动画播放时重绘，空闲时停止绘制以降低耗电 */
   let dirty = true;
@@ -192,13 +285,16 @@ export function createLubanGame(host: GameHost): GameModule {
     return lockRenderer;
   }
 
-  /** 按下中的指针：起点、上一次的位置、是否已经算拖动、拖动是否作用在三维视图上 */
+  /** 按下中的指针：起点、上一次的位置、是否已经算拖动、拖动作用在哪个视图上 */
   let tracking = false;
   let tapPoint: Point = { x: 0, y: 0 };
   let lastX = 0;
   let lastY = 0;
   let dragging = false;
-  let dragInView = false;
+  let dragTarget: ViewTarget | null = null;
+  /** 捏合缩放：上一帧两根手指之间的距离和作用在哪个视图上 */
+  let pinchGap = 0;
+  let pinchTarget: ViewTarget | null = null;
 
   /** 进度相关的派生数据，仅在进度变化时重新计算 */
   let cachedProgress: Progress | null = null;
@@ -232,6 +328,12 @@ export function createLubanGame(host: GameHost): GameModule {
     hintUntil = 0;
   }
 
+  /** 清除挡路木条的红光 */
+  function clearBlock(): void {
+    blockIds = [];
+    blockUntil = 0;
+  }
+
   /** 高亮一根当前可以抽出的木条，并标出抽出方向 */
   function showHint(): void {
     const moves = board.pullable();
@@ -242,14 +344,32 @@ export function createLubanGame(host: GameHost): GameModule {
     dirty = true;
   }
 
+  /** 打开「小识」面板的指定页，演示从装好的状态开始 */
+  function openInfo(page: number): void {
+    infoPage = page;
+    panel = 'info';
+    demoStart = Date.now();
+    demoCamera = resetCamera();
+    clearHint();
+    clearBlock();
+    dirty = true;
+  }
+
   /** 进入指定序号的关卡，序号从 1 开始；该序号的关卡不存在时不做任何事 */
   function enterLevel(index: number): void {
     const i = levels.findIndex((level) => level.index === index);
     if (i < 0) return;
     motion = null;
     clearHint();
-    // 换一把锁时回到默认视角，重玩本关时保留玩家转好的角度
-    if (i !== current) camera = resetCamera();
+    clearBlock();
+    // 换一把锁时回到默认视角并收拢，重玩本关时保留玩家转好的角度
+    if (i !== current) {
+      camera = resetCamera();
+      zoomTween = null;
+      exploded = false;
+      explodeAmount = 0;
+      explodeTween = null;
+    }
     current = i;
     board = new Board(levels[current]);
     mistakes = 0;
@@ -269,6 +389,7 @@ export function createLubanGame(host: GameHost): GameModule {
     levelsReturn = from;
     panel = 'levels';
     clearHint();
+    clearBlock();
     dirty = true;
   }
 
@@ -301,8 +422,8 @@ export function createLubanGame(host: GameHost): GameModule {
       kind,
       dir,
       distance,
-      out: kind === 'out' ? DURATION.slideOut : distance === 0 ? 0 : DURATION.bumpOut,
-      back: kind === 'out' ? 0 : DURATION.bumpBack,
+      out: kind === 'out' ? SLIDE_OUT_MS : distance === 0 ? 0 : BUMP_OUT_MS,
+      back: kind === 'out' ? 0 : BUMP_BACK_MS,
       start: Date.now(),
       onDone,
     };
@@ -313,9 +434,9 @@ export function createLubanGame(host: GameHost): GameModule {
   function poseOf(m: Motion, now: number): PiecePose {
     const t = Math.max(0, now - m.start);
     if (m.kind === 'out') {
-      // 沿长轴滑出，同时从 1 淡出到 0
+      // 沿长轴滑出，滑过大半之后才开始淡出
       const p = Math.min(1, t / m.out);
-      return { offset: m.dir * m.distance * easeOut(p), alpha: 1 - p };
+      return { offset: m.dir * m.distance * easeOut(p), alpha: 1 - smooth(p, 0.5) };
     }
     if (t < m.out) return { offset: m.dir * m.distance * easeOut(t / m.out), alpha: 1 };
     // 弹回原位，并在回弹过程中沿抽出方向来回抖动
@@ -324,19 +445,92 @@ export function createLubanGame(host: GameHost): GameModule {
     return { offset: m.dir * (m.distance * (1 - easeOut(u)) + shake), alpha: 1 };
   }
 
+  /** 展开视图里木条沿长轴错开的距离：同一方向上的木条依次一正一负 */
+  function explodeShift(piece: BurrPieceDef): number {
+    let order = 0;
+    for (const other of board.pieces) {
+      if (other.axis === piece.axis && other.id < piece.id) order++;
+    }
+    return (order % 2 === 0 ? EXPLODE_GAP : -EXPLODE_GAP) * explodeAmount;
+  }
+
   /** 汇总当前状态，供绘制和拾取使用 */
   function buildLockView(now: number): LockView {
     const poses = new Map<number, PiecePose>();
-    if (motion !== null) poses.set(motion.id, poseOf(motion, now));
+    if (explodeAmount > 0) {
+      for (const piece of board.pieces) {
+        if (board.removedIds.has(piece.id)) continue;
+        poses.set(piece.id, { offset: explodeShift(piece), alpha: 1 });
+      }
+    }
+    let removed: ReadonlySet<number> = board.removedIds;
+    if (motion !== null) {
+      const m = motion;
+      const piece = board.pieces.find((p) => p.id === m.id);
+      const pose = poseOf(m, now);
+      const shift = piece !== undefined && explodeAmount > 0 ? explodeShift(piece) : 0;
+      poses.set(m.id, { offset: shift + pose.offset, alpha: pose.alpha });
+      // 滑出的木条已经记入台面的移除列表，但动画播完之前仍然要画出来
+      if (board.removedIds.has(m.id)) {
+        const rest = new Set(board.removedIds);
+        rest.delete(m.id);
+        removed = rest;
+      }
+    }
     const hintVisible = hintId !== null && now < hintUntil;
+    const blockVisible = now < blockUntil;
     return {
       size: board.size,
       pieces: board.pieces,
-      removed: board.removedIds,
+      removed,
       poses,
       hintId: hintVisible ? hintId : null,
       hintDir: hintVisible ? hintDir : null,
       hintPulse: 0.5 + 0.5 * Math.sin(now / 160),
+      blockIds: blockVisible ? blockIds : [],
+      blockPulse: 0.65 + 0.35 * Math.sin(now / 110),
+    };
+  }
+
+  /** 小识里演示在某一时刻的状态：装好时钥匙发亮，然后按顺序逐根抽出，拆完再重新装回 */
+  function buildDemoView(now: number): LockView {
+    const count = demoOrder.length;
+    const cycle = DEMO_HOLD_MS + count * DEMO_PULL_MS + DEMO_EMPTY_MS;
+    let t = Math.max(0, now - demoStart) % cycle;
+    const removed = new Set<number>();
+    const poses = new Map<number, PiecePose>();
+    let hintId: number | null = null;
+    let hintDir: Sign | null = null;
+    if (t < DEMO_HOLD_MS || count === 0) {
+      const key = demoOrder[0];
+      if (key !== undefined) {
+        hintId = key.id;
+        hintDir = key.dir;
+      }
+    } else {
+      t -= DEMO_HOLD_MS;
+      const step = Math.min(count - 1, Math.floor(t / DEMO_PULL_MS));
+      for (let i = 0; i < step; i++) removed.add(demoOrder[i].id);
+      const move = demoOrder[step];
+      const p = Math.min(1, (t - step * DEMO_PULL_MS) / DEMO_PULL_MS);
+      // 正在抽出的木条不记入移除列表：它沿长轴滑出，滑过大半之后淡出
+      poses.set(move.id, { offset: move.dir * move.slide * easeOut(p), alpha: 1 - smooth(p, 0.5) });
+      // 钥匙滑出时仍然发亮
+      if (step === 0) {
+        hintId = move.id;
+        hintDir = move.dir;
+      }
+    }
+    return {
+      size: demoLevel.size,
+      pieces: demoLevel.pieces,
+      removed,
+      poses,
+      hintId,
+      hintDir,
+      hintPulse: 0.5 + 0.5 * Math.sin(now / 160),
+      blockIds: [],
+      blockPulse: 0,
     };
   }
 
@@ -352,13 +546,14 @@ export function createLubanGame(host: GameHost): GameModule {
     if (hit(layout.homeBackBtn, p)) {
       motion = null;
       clearHint();
+      clearBlock();
       host.requestHome();
       return;
     }
 
     if (panel === 'info') {
       // 按钮位置与 drawInfoPanel 返回的一致：首页没有上一页，末页没有下一页
-      const buttons = infoLayout(layout.board, infoPage);
+      const buttons = infoLayout(layout.infoPanel, infoPage);
       if (hit(buttons.close, p)) {
         panel = 'none';
         return;
@@ -389,6 +584,7 @@ export function createLubanGame(host: GameHost): GameModule {
         resultShownAt = 0;
         panel = 'none';
         clearHint();
+        clearBlock();
         inputLockUntil = Date.now() + INPUT_LOCK;
         host.setShareTitle(`榫卯工坊 · 鲁班锁 第 ${levelIndex} 关`);
       }
@@ -423,7 +619,10 @@ export function createLubanGame(host: GameHost): GameModule {
     }
 
     if (hit(layout.hintBtn, p)) {
-      if (motion === null) showHint();
+      if (motion === null) {
+        clearBlock();
+        showHint();
+      }
       return;
     }
 
@@ -431,6 +630,7 @@ export function createLubanGame(host: GameHost): GameModule {
       if (motion === null) {
         board.undo();
         clearHint();
+        clearBlock();
       }
       return;
     }
@@ -440,6 +640,7 @@ export function createLubanGame(host: GameHost): GameModule {
         board.reset();
         mistakes = 0;
         clearHint();
+        clearBlock();
       }
       return;
     }
@@ -454,18 +655,33 @@ export function createLubanGame(host: GameHost): GameModule {
       camera = flipCamera(camera);
       return;
     }
-    if (hit(buttons.zoom, p)) {
-      camera = { yaw: camera.yaw, pitch: camera.pitch, zoom: nextZoom(camera.zoom) };
+    if (hit(buttons.explode, p)) {
+      exploded = !exploded;
+      explodeTween = {
+        from: explodeAmount,
+        to: exploded ? 1 : 0,
+        start: Date.now(),
+        duration: EXPLODE_DURATION,
+      };
+      return;
+    }
+    if (hit(buttons.zoomOut, p) || hit(buttons.zoomIn, p)) {
+      // 连续按按钮时从上一次的目标倍数接着放大或缩小
+      const from = zoomTween?.to ?? camera.zoom;
+      const to = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, from * (hit(buttons.zoomIn, p) ? ZOOM_STEP : 1 / ZOOM_STEP)));
+      if (Math.abs(to - camera.zoom) > 1e-6) {
+        zoomTween = { from: camera.zoom, to, start: Date.now(), duration: ZOOM_DURATION };
+      }
       return;
     }
     if (hit(buttons.reset, p)) {
       camera = resetCamera();
+      zoomTween = null;
       return;
     }
 
     if (hit(infoButtonRect(layout, levelIndex), p)) {
-      infoPage = 0;
-      panel = 'info';
+      openInfo(0);
       return;
     }
 
@@ -479,7 +695,7 @@ export function createLubanGame(host: GameHost): GameModule {
       buildLockView(Date.now()),
       camera,
       size,
-      lockViewport(layout.board, size),
+      lockViewport(layout.board, size, 2 * EXPLODE_GAP * explodeAmount),
       p.x,
       p.y,
     );
@@ -488,6 +704,7 @@ export function createLubanGame(host: GameHost): GameModule {
     const result = board.pullResult(picked.pieceId, picked.dir);
     clearHint();
     if (result.ok) {
+      clearBlock();
       board.remove(picked.pieceId, picked.dir);
       host.playSound('pull');
       host.vibrate('light');
@@ -497,6 +714,9 @@ export function createLubanGame(host: GameHost): GameModule {
       startMotion(picked.pieceId, 'out', picked.dir, result.slide, afterPull);
     } else {
       mistakes++;
+      // 挡住它的木条发红，提示先拆哪一根
+      blockIds = result.blockedBy;
+      blockUntil = Date.now() + BLOCK_DURATION;
       host.playSound('bump');
       host.vibrate('heavy');
       console.info(
@@ -524,7 +744,7 @@ export function createLubanGame(host: GameHost): GameModule {
     drawButton(ctx, infoButtonRect(layout, index), '小识', true, 13);
   }
 
-  /** 三维视图：锁体和视口内的三个小按钮 */
+  /** 三维视图：锁体和视口内的五个小按钮 */
   function drawLockArea(ctx: CanvasRenderingContext2D, layout: Layout): void {
     const b = layout.board;
     const bg = ctx.createLinearGradient(b.x, b.y, b.x, b.y + b.h);
@@ -532,6 +752,19 @@ export function createLubanGame(host: GameHost): GameModule {
     bg.addColorStop(1, '#dcc8a6');
     roundRectPath(ctx, b.x, b.y, b.w, b.h, 8);
     ctx.fillStyle = bg;
+    ctx.fill();
+    // 中心提亮、四周压暗的柔光，让锁体从背景里跳出来
+    const spot = ctx.createRadialGradient(
+      b.x + b.w / 2,
+      b.y + b.h * 0.46,
+      b.w * 0.1,
+      b.x + b.w / 2,
+      b.y + b.h / 2,
+      b.w * 0.75,
+    );
+    spot.addColorStop(0, 'rgba(255, 250, 238, 0.55)');
+    spot.addColorStop(1, 'rgba(120, 84, 48, 0.16)');
+    ctx.fillStyle = spot;
     ctx.fill();
     ctx.strokeStyle = COLOR.homeCardBorder;
     ctx.lineWidth = 2;
@@ -541,44 +774,80 @@ export function createLubanGame(host: GameHost): GameModule {
     ctx.save();
     roundRectPath(ctx, b.x, b.y, b.w, b.h, 8);
     ctx.clip();
-    const size = board.size;
-    const view = buildLockView(Date.now());
-    const vp = lockViewport(b, size);
-    const lock = renderer();
-    if (lock === null) {
-      drawText(ctx, '当前设备不支持 WebGL，无法显示三维鲁班锁', b.x + b.w / 2, b.y + b.h / 2, 13, COLOR.inkSoft);
-    } else {
-      // 离屏画布按屏幕像素比取尺寸，再整体贴回三维视图
-      const ratio = host.renderer.pixelScale;
-      lock.render(view, camera, vp, Math.max(1, Math.round(b.w * ratio)), Math.max(1, Math.round(b.h * ratio)));
-      ctx.drawImage(lock.canvas, b.x, b.y, b.w, b.h);
-      drawHintArrow(ctx, view, camera, vp);
+    // 面板盖住视图时不画锁体
+    if (panel === 'none') {
+      const size = board.size;
+      const view = buildLockView(Date.now());
+      const vp = lockViewport(b, size, 2 * EXPLODE_GAP * explodeAmount);
+      const lock = renderer();
+      if (lock === null) {
+        drawText(ctx, '当前设备不支持 WebGL，无法显示三维鲁班锁', b.x + b.w / 2, b.y + b.h / 2, 13, COLOR.inkSoft);
+      } else {
+        // 离屏画布按屏幕像素比取尺寸，再整体贴回三维视图
+        const ratio = host.renderer.pixelScale;
+        lock.render(view, camera, vp, Math.max(1, Math.round(b.w * ratio)), Math.max(1, Math.round(b.h * ratio)));
+        ctx.drawImage(lock.canvas, b.x, b.y, b.w, b.h);
+        drawHintArrow(ctx, view, camera, vp);
+      }
     }
     ctx.restore();
 
     const buttons = viewButtons(layout);
     drawButton(ctx, buttons.flip, '翻转', true, 12);
-    drawButton(ctx, buttons.zoom, '缩放', true, 12);
+    drawButton(ctx, buttons.explode, exploded ? '收拢' : '展开', true, 12);
+    drawButton(ctx, buttons.zoomOut, '缩小', true, 12);
+    drawButton(ctx, buttons.zoomIn, '放大', true, 12);
     drawButton(ctx, buttons.reset, '复位', true, 12);
   }
 
-  /** 状态栏：左侧失误次数，右侧星级 */
+  /** 小识面板里的三维演示：按拆解顺序逐根抽出「钥匙」型六根，可拖动旋转 */
+  function drawDemo(ctx: CanvasRenderingContext2D, area: Rect): void {
+    const lock = renderer();
+    if (lock === null) {
+      drawText(ctx, '当前设备不支持 WebGL，无法显示三维演示', area.x + area.w / 2, area.y + area.h / 2, 12, COLOR.inkSoft);
+      return;
+    }
+    const view = buildDemoView(Date.now());
+    const base = lockViewport(area, view.size);
+    // 模型放大一些并略微上移，给底部的说明文字留出位置
+    const vp: Viewport = { ...base, cy: area.y + area.h / 2 - 8, scale: base.scale * 1.15 };
+    const ratio = host.renderer.pixelScale;
+    ctx.save();
+    roundRectPath(ctx, area.x, area.y, area.w, area.h, 8);
+    ctx.clip();
+    lock.render(view, demoCamera, vp, Math.max(1, Math.round(area.w * ratio)), Math.max(1, Math.round(area.h * ratio)));
+    ctx.drawImage(lock.canvas, area.x, area.y, area.w, area.h);
+    drawHintArrow(ctx, view, demoCamera, vp);
+    ctx.restore();
+    drawText(
+      ctx,
+      '先抽出发光的钥匙，其余木条再逐根抽出 · 可拖动旋转',
+      area.x + area.w / 2,
+      area.y + area.h - 12,
+      11,
+      COLOR.inkSoft,
+    );
+  }
+
+  /** 状态栏：左侧失误次数，中间剩余根数，右侧星级 */
   function drawStatus(ctx: CanvasRenderingContext2D, layout: Layout): void {
     drawText(ctx, `失误 ${mistakes} 次`, 24, layout.statusY, 16, COLOR.ink, 'left');
+    const remaining = board.pieces.length - board.removedIds.size;
+    drawText(ctx, `还剩 ${remaining} 根`, layout.width / 2, layout.statusY, 13, COLOR.inkSoft);
     drawStars(ctx, layout.width - 34, layout.statusY, starsFor(mistakes), 22, 'right');
   }
 
-  /** 底部：操作提示和四个按钮 */
+  /** 底部：按当前情况给出下一步的操作提示，以及四个按钮 */
   function drawBottom(ctx: CanvasRenderingContext2D, layout: Layout): void {
-    const hintActive = hintId !== null;
-    drawText(
-      ctx,
-      hintActive ? '试试发光的木条，朝箭头方向抽出' : '点木条的一端抽出，拖动可旋转视角',
-      layout.width / 2,
-      layout.hintY,
-      14,
-      hintActive ? COLOR.primary : COLOR.inkSoft,
-    );
+    const now = Date.now();
+    const hintActive = hintId !== null && now < hintUntil;
+    const blockActive = now < blockUntil;
+    const text = hintActive
+      ? '发光的木条能抽出：点它靠近箭头的一端'
+      : blockActive
+        ? '被发红的木条挡住了，先拆掉它'
+        : '点木条的一端抽出 · 拖动旋转 · 双指缩放';
+    drawText(ctx, text, layout.width / 2, layout.hintY, 14, hintActive || blockActive ? COLOR.primary : COLOR.inkSoft);
     const playing = panel === 'none' && motion === null;
     const levelEnabled = (panel === 'none' || panel === 'levels') && motion === null;
     drawButton(ctx, layout.hintBtn, '提示', playing, 14);
@@ -666,13 +935,27 @@ export function createLubanGame(host: GameHost): GameModule {
     enter(): void {
       refreshProgressCache();
       enterLevel(cachedStartLevel);
+      // 第一次进入时自动打开「怎么玩」
+      if (!guideSeen) {
+        guideSeen = true;
+        try {
+          host.storage?.setItem(GUIDE_KEY, '1');
+        } catch {
+          // 存储不可用时下次进入还会再展示
+        }
+        openInfo(0);
+      }
     },
 
     leave(): void {
       motion = null;
       clearHint();
+      clearBlock();
       tracking = false;
       dragging = false;
+      dragTarget = null;
+      pinchTarget = null;
+      pinchGap = 0;
       wasAnimating = false;
     },
 
@@ -691,10 +974,35 @@ export function createLubanGame(host: GameHost): GameModule {
         clearHint();
         dirty = true;
       }
+      if (blockIds.length > 0 && now >= blockUntil) {
+        clearBlock();
+        dirty = true;
+      }
+      if (zoomTween !== null) {
+        const step = stepTween(zoomTween, now);
+        camera = { ...camera, zoom: step.value };
+        zoomTween = step.rest;
+        dirty = true;
+      }
+      if (explodeTween !== null) {
+        const step = stepTween(explodeTween, now);
+        explodeAmount = step.value;
+        explodeTween = step.rest;
+        dirty = true;
+      }
       const resultAnimating = panel === 'result' && now - resultShownAt < RESULT_POP_DURATION;
+      // 小识里的演示一直在播放
+      const demoPlaying =
+        panel === 'info' && infoLayout(host.renderer.layout.infoPanel, infoPage).demo !== null;
       // 空闲（没有动画、提示、结算弹出或状态变化）时跳过绘制
       const needRedraw =
-        motion !== null || wasAnimating || dirty || resultAnimating || hintId !== null;
+        motion !== null ||
+        wasAnimating ||
+        dirty ||
+        resultAnimating ||
+        hintId !== null ||
+        blockIds.length > 0 ||
+        demoPlaying;
       wasAnimating = motion !== null;
       return needRedraw;
     },
@@ -709,41 +1017,91 @@ export function createLubanGame(host: GameHost): GameModule {
           drawResultPanel(ctx, layout);
         }
         if (panel === 'levels') drawLevelsPanel(ctx, layout);
-        if (panel === 'info') drawInfoPanel(ctx, layout.board, infoPage);
+        if (panel === 'info') drawInfoPanel(ctx, layout.infoPanel, infoPage, drawDemo);
       });
       dirty = false;
     },
 
-    onPointer(p: Point): void {
+    onPointer(p: Point, touches: readonly Point[]): void {
+      const gap = spread(touches);
+      if (gap > 0) {
+        // 第二根手指按下：改成捏合缩放，这次手势不再触发点击
+        if (panel === 'none') pinchTarget = 'lock';
+        else if (panel === 'info') pinchTarget = 'demo';
+        pinchGap = gap;
+        tracking = false;
+        dragging = false;
+        return;
+      }
       const layout = host.renderer.layout;
       const buttons = viewButtons(layout);
-      const onButton = hit(buttons.flip, p) || hit(buttons.zoom, p) || hit(buttons.reset, p);
+      const onButton =
+        hit(buttons.flip, p) ||
+        hit(buttons.explode, p) ||
+        hit(buttons.zoomOut, p) ||
+        hit(buttons.zoomIn, p) ||
+        hit(buttons.reset, p);
       tracking = true;
       dragging = false;
+      pinchTarget = null;
+      pinchGap = 0;
       tapPoint = { x: p.x, y: p.y };
       lastX = p.x;
       lastY = p.y;
-      // 拖动只作用在三维视图上，按钮和面板上的按下按点击处理
-      dragInView = panel === 'none' && hit(layout.board, p) && !onButton;
+      // 拖动只作用在三维视图或演示区上，按钮和面板上的按下按点击处理
+      dragTarget = null;
+      if (panel === 'none' && hit(layout.board, p) && !onButton) {
+        dragTarget = 'lock';
+      } else if (panel === 'info') {
+        const demo = infoLayout(layout.infoPanel, infoPage).demo;
+        if (demo !== null && hit(demo, p)) dragTarget = 'demo';
+      }
     },
 
-    onPointerMove(p: Point): void {
+    onPointerMove(p: Point, touches: readonly Point[]): void {
+      const gap = spread(touches);
+      if (pinchTarget !== null) {
+        if (gap > 0) {
+          const factor = gap / pinchGap;
+          pinchGap = gap;
+          if (pinchTarget === 'lock') {
+            camera = zoomCamera(camera, factor);
+            zoomTween = null;
+          } else {
+            demoCamera = zoomCamera(demoCamera, factor);
+          }
+          dirty = true;
+        }
+        return;
+      }
       if (!tracking) return;
       const dx = p.x - lastX;
       const dy = p.y - lastY;
       lastX = p.x;
       lastY = p.y;
       if (!dragging) {
-        // 累计位移超过阈值才算拖动，抬起时不再触发点击
-        if (Math.hypot(p.x - tapPoint.x, p.y - tapPoint.y) <= DRAG_THRESHOLD) return;
+        // 累计位移超过阈值才算拖动；按钮上的按下要更大幅度的移动才算拖走
+        const limit = dragTarget === null ? TAP_SLOP : DRAG_THRESHOLD;
+        if (Math.hypot(p.x - tapPoint.x, p.y - tapPoint.y) <= limit) return;
         dragging = true;
       }
-      if (!dragInView) return;
-      camera = rotateCamera(camera, dx, dy);
-      dirty = true;
+      if (dragTarget === 'lock') {
+        camera = rotateCamera(camera, dx, dy);
+        dirty = true;
+      } else if (dragTarget === 'demo') {
+        demoCamera = rotateCamera(demoCamera, dx, dy);
+        dirty = true;
+      }
     },
 
     onPointerUp(): void {
+      // 捏合手势在第一根手指抬起时结束，剩下的那根手指不再触发任何操作
+      if (pinchTarget !== null) {
+        pinchTarget = null;
+        pinchGap = 0;
+        tracking = false;
+        return;
+      }
       if (!tracking) return;
       tracking = false;
       if (dragging) {
@@ -764,13 +1122,24 @@ export function createLubanGame(host: GameHost): GameModule {
     },
 
     debugState(): Record<string, unknown> {
+      const now = Date.now();
+      const view = buildLockView(now);
       return {
         panel,
         level: levels[current].index,
         remaining: board.pieces.length - board.removedIds.size,
         mistakes,
         totalStars: totalStars(levels, progress.stars),
-        hint: hintId !== null && Date.now() < hintUntil,
+        hint: hintId !== null && now < hintUntil,
+        blocked: now < blockUntil ? [...blockIds] : [],
+        zoom: camera.zoom,
+        exploded,
+        moving: motion === null ? null : motion.kind,
+        // 当前这一帧画出来的木条：哪些已经移除，哪些带着位移
+        view: {
+          removed: [...view.removed],
+          poses: [...view.poses].map(([id, pose]) => [id, pose.offset]),
+        },
       };
     },
   };

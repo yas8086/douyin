@@ -48,10 +48,10 @@ export interface GameModule {
   update(now: number): boolean;
   /** 绘制当前画面 */
   draw(): void;
-  /** 处理一次按下，p 是逻辑坐标；卷一直接在这里处理点击 */
-  onPointer(p: Point): void;
-  /** 处理按下之后的移动，p 是逻辑坐标；卷一不处理拖动 */
-  onPointerMove(p: Point): void;
+  /** 处理一次按下，p 是逻辑坐标，touches 是此刻按在屏幕上的全部指针；卷一直接在这里处理点击 */
+  onPointer(p: Point, touches: readonly Point[]): void;
+  /** 处理按下之后的移动，p 是逻辑坐标，touches 是此刻按在屏幕上的全部指针；卷一不处理拖动 */
+  onPointerMove(p: Point, touches: readonly Point[]): void;
   /** 处理抬起或取消；卷一不处理拖动 */
   onPointerUp(): void;
   /** 首页展示用的进度摘要 */

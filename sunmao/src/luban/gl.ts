@@ -64,14 +64,15 @@ uniform vec3 uCenter;
 uniform float uSeed;
 uniform float uAlpha;
 uniform float uGlow;
+uniform float uBlock;
 uniform mat4 uLightVP;
 uniform sampler2D uShadow;
 uniform float uShadowTexel;
 uniform float uShadowOn;
 
-const float BEVEL = 0.085;
-const float AO_WIDTH = 0.5;
-const float AO_STRENGTH = 0.6;
+const float BEVEL = 0.13;
+const float AO_WIDTH = 0.55;
+const float AO_STRENGTH = 0.66;
 
 float hash13(vec3 p) {
   p = fract(p * 0.1031);
@@ -96,16 +97,17 @@ float shadowAt(vec3 world, vec3 n) {
   vec4 lp = uLightVP * vec4(world + n * 0.05, 1.0);
   vec3 sc = lp.xyz * 0.5 + 0.5;
   if (sc.x <= 0.0 || sc.x >= 1.0 || sc.y <= 0.0 || sc.y >= 1.0 || sc.z >= 1.0) return 1.0;
+  // 5×5 的帐篷形权重，采样间隔拉宽到 1.5 个纹素：阴影边缘是一条柔和的过渡带
   float lit = 0.0;
-  for (int j = -1; j <= 1; j++) {
-    for (int i = -1; i <= 1; i++) {
-      vec2 o = vec2(float(i), float(j)) * uShadowTexel;
+  for (int j = -2; j <= 2; j++) {
+    for (int i = -2; i <= 2; i++) {
+      vec2 o = vec2(float(i), float(j)) * uShadowTexel * 1.5;
       vec4 bits = texture2D(uShadow, sc.xy + o);
       float depth = dot(bits, vec4(1.0, 1.0 / 255.0, 1.0 / 65025.0, 1.0 / 16581375.0));
-      lit += step(sc.z - 0.0012, depth);
+      lit += (3.0 - abs(float(i))) * (3.0 - abs(float(j))) * step(sc.z - 0.0012, depth);
     }
   }
-  return lit / 9.0;
+  return lit / 81.0;
 }
 
 float ramp(float d, float width) {
@@ -125,7 +127,7 @@ void main() {
   float convexV1 = step(0.5, vEdge.w) * step(vEdge.w, 1.5);
   float bu = ramp(vUV.x, BEVEL) * convexU0 - ramp(1.0 - vUV.x, BEVEL) * convexU1;
   float bv = ramp(vUV.y, BEVEL) * convexV0 - ramp(1.0 - vUV.y, BEVEL) * convexV1;
-  vec3 N = normalize(n + (U * bu + W * bv) * 0.9);
+  vec3 N = normalize(n + (U * bu + W * bv));
 
   // 凹角和接缝：越靠近棱边越暗
   float concaveU0 = step(1.5, vEdge.x);
@@ -144,34 +146,41 @@ void main() {
   // 髓心在截面之外：侧面是沿长轴的细长条纹，端面是弧形年轮
   vec2 q = w.xy - vec2(-2.4, -1.8);
   float warp = vnoise(vec3(w.xy * 0.7, w.z * 0.1) + uSeed) * 0.9 + vnoise(vec3(w.xy * 1.9, w.z * 0.25) + uSeed * 1.7) * 0.3;
-  float ring = fract(length(q) * 5.0 + warp * 2.0);
-  float late = smoothstep(0.3, 0.82, ring) * (1.0 - smoothstep(0.86, 1.0, ring));
-  float fiber = vnoise(vec3(w.xy * 14.0, w.z * 0.7) + uSeed * 3.1);
-  float pore = smoothstep(0.76, 0.9, vnoise(vec3(w.xy * 32.0, w.z * 1.8) + uSeed * 5.3));
+  float ring = fract(length(q) * 4.2 + warp * 2.2);
+  float late = smoothstep(0.35, 0.8, ring) * (1.0 - smoothstep(0.84, 1.0, ring));
+  float fiber = vnoise(vec3(w.xy * 20.0, w.z * 0.9) + uSeed * 3.1);
+  float pore = smoothstep(0.74, 0.9, vnoise(vec3(w.xy * 40.0, w.z * 2.2) + uSeed * 5.3));
   float drift = vnoise(vec3(w.xy * 0.35, w.z * 0.05) + uSeed * 9.1);
-  float tone = (1.0 - 0.26 * late + 0.16 * (fiber - 0.5)) * (0.93 + 0.14 * drift);
-  vec3 albedo = pow(uTint, vec3(2.2)) * tone * (1.0 - 0.24 * pore);
+  float tone = (1.0 - 0.2 * late + 0.13 * (fiber - 0.5)) * (0.92 + 0.16 * drift);
+  // 端面是横截面：吸光更多，看上去比侧面深一点；每根木条再带一点各自的明暗
+  float endGrain = abs(dot(n, uAxis));
+  vec3 albedo = pow(uTint, vec3(2.2)) * tone * (1.0 - 0.2 * pore) * (1.0 - 0.1 * endGrain) * (0.94 + 0.12 * fract(uSeed * 0.618));
 
   vec3 L = normalize(uLightDir);
   vec3 V = normalize(uEye - vWorld);
   float shadow = shadowAt(vWorld, n);
   float ndl = max(dot(N, L), 0.0);
   float hemi = 0.5 + 0.5 * N.z;
-  vec3 ambient = mix(vec3(0.2, 0.16, 0.13), vec3(0.46, 0.45, 0.43), hemi) * ao;
-  vec3 light = vec3(1.0, 0.95, 0.86) * 1.15;
+  vec3 ambient = mix(vec3(0.22, 0.17, 0.13), vec3(0.48, 0.48, 0.5), hemi) * ao;
+  vec3 light = vec3(1.0, 0.95, 0.86) * 1.3;
+  // 相机右侧补一盏偏冷的弱光，把背光面的木纹托出来
+  vec3 fillDir = normalize(V + normalize(cross(vec3(0.0, 0.0, 1.0), V)) * 0.9);
+  vec3 fill = vec3(0.55, 0.6, 0.7) * 0.2 * max(dot(N, fillDir), 0.0) * ao;
   // 直射光也受凹角遮蔽影响，只是没有环境光那么明显
-  vec3 col = albedo * (ambient + light * ndl * shadow * mix(1.0, ao, 0.7));
+  vec3 col = albedo * (ambient + fill + light * ndl * shadow * mix(1.0, ao, 0.7));
 
   // 清漆的镜面高光：晚材更致密，高光更强
   vec3 H = normalize(L + V);
-  float gloss = 24.0 + 36.0 * late;
-  float spec = pow(max(dot(N, H), 0.0), gloss) * (0.14 + 0.18 * late) * shadow * step(0.0, dot(n, L));
+  float gloss = 20.0 + 30.0 * late;
+  float spec = pow(max(dot(N, H), 0.0), gloss) * (0.16 + 0.16 * late) * shadow * step(0.0, dot(n, L));
   col += light * spec * ao;
   float fres = pow(1.0 - max(dot(N, V), 0.0), 5.0);
-  col += vec3(0.5, 0.48, 0.45) * fres * 0.08 * ao;
+  col += vec3(0.5, 0.48, 0.45) * fres * 0.1 * ao;
 
   // 提示高亮：整根木条泛出暖光
   col += vec3(1.0, 0.55, 0.12) * uGlow * (0.3 + 0.6 * fres);
+  // 挡路提示：挡住别人的木条泛出红光
+  col += vec3(1.0, 0.13, 0.05) * uBlock * (0.35 + 0.55 * fres);
 
   col = pow(max(col, 0.0), vec3(1.0 / 2.2));
   gl_FragColor = vec4(col, uAlpha);
@@ -349,6 +358,7 @@ function setup(gl: WebGLRenderingContext): Resources | null {
       'uSeed',
       'uAlpha',
       'uGlow',
+      'uBlock',
       'uLightVP',
       'uShadow',
       'uShadowTexel',
@@ -561,6 +571,7 @@ export function createLockRenderer(canvas: HTMLCanvasElement): LockRenderer | nu
         gl.uniform1f(u.uSeed, piece.id * 7.31);
         gl.uniform1f(u.uAlpha, alpha);
         gl.uniform1f(u.uGlow, view.hintId === piece.id ? view.hintPulse : 0);
+        gl.uniform1f(u.uBlock, view.blockIds.includes(piece.id) ? view.blockPulse : 0);
         gl.drawArrays(gl.TRIANGLES, start, count);
       };
 

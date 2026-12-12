@@ -1,3 +1,4 @@
+import type { Point } from '../core/types.js';
 import type { KeyValueStorage } from '../storage.js';
 
 /** 画布的显示尺寸，单位是 CSS 像素 */
@@ -23,6 +24,8 @@ export interface PointerSample {
   readonly phase: PointerPhase;
   readonly x: number;
   readonly y: number;
+  /** 这一刻仍然按在屏幕上的全部指针；两只手指时用来识别捏合缩放 */
+  readonly touches: readonly Point[];
 }
 
 /**

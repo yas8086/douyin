@@ -49,10 +49,12 @@ export class Board {
     return this.removed.has(id);
   }
 
-  /** 判断木条朝 dir 方向能否抽出，并给出滑动的单位数 */
+  /** 判断木条朝 dir 方向能否抽出，并给出滑动的单位数；被挡住时同时给出挡路的木条 */
   pullResult(id: number, dir: Sign): PullResult {
     const p = this.piecesById.get(id);
-    if (p === undefined || this.removed.has(id) || p.cells.length === 0) return { ok: false, slide: 0 };
+    if (p === undefined || this.removed.has(id) || p.cells.length === 0) {
+      return { ok: false, slide: 0, blockedBy: [] };
+    }
 
     const size = this.level.size;
     const v = AXIS_VEC[p.axis];
@@ -74,6 +76,8 @@ export class Board {
     const limit = dir === 1 ? size - 1 - min : max;
 
     for (let k = 1; k <= limit; k++) {
+      // 挡在这一步上的全部木条
+      const blockedBy: number[] = [];
       for (const c of p.cells) {
         const x = c.x + dx * k;
         const y = c.y + dy * k;
@@ -82,15 +86,21 @@ export class Board {
         if (x < 0 || x >= size || y < 0 || y >= size || z < 0 || z >= size) continue;
         const blocker = this.owner.get(cellKey(x, y, z));
         // 木条自身的体素不构成阻挡
-        if (blocker !== undefined && blocker !== id && !this.removed.has(blocker)) {
-          // 木条滑到阻挡物之前
-          return { ok: false, slide: k - 1 };
+        if (
+          blocker !== undefined &&
+          blocker !== id &&
+          !this.removed.has(blocker) &&
+          !blockedBy.includes(blocker)
+        ) {
+          blockedBy.push(blocker);
         }
       }
+      // 木条滑到阻挡物之前
+      if (blockedBy.length > 0) return { ok: false, slide: k - 1, blockedBy };
     }
 
     // 整根木条完全离开网格所需的步数：朝正端是 size - 最小坐标，朝负端是最大坐标 + 1
-    return { ok: true, slide: dir === 1 ? size - min : max + 1 };
+    return { ok: true, slide: dir === 1 ? size - min : max + 1, blockedBy: [] };
   }
 
   /** 木条朝 dir 方向能否抽出 */

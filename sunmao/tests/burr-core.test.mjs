@@ -101,10 +101,10 @@ test('路径畅通的木条朝两端都能抽出，slide 等于整根木条完�
     { axis: 'z', cells: [v(3, 3, 0), v(3, 3, 1)] },
   ]));
   // 朝正端：size - 最小坐标；朝负端：最大坐标 + 1
-  assert.deepEqual(b.pullResult(1, 1), { ok: true, slide: 3 });
-  assert.deepEqual(b.pullResult(1, -1), { ok: true, slide: 3 });
-  assert.deepEqual(b.pullResult(2, 1), { ok: true, slide: 4 });
-  assert.deepEqual(b.pullResult(2, -1), { ok: true, slide: 2 });
+  assert.deepEqual(b.pullResult(1, 1), { ok: true, slide: 3, blockedBy: [] });
+  assert.deepEqual(b.pullResult(1, -1), { ok: true, slide: 3, blockedBy: [] });
+  assert.deepEqual(b.pullResult(2, 1), { ok: true, slide: 4, blockedBy: [] });
+  assert.deepEqual(b.pullResult(2, -1), { ok: true, slide: 2, blockedBy: [] });
   assert.equal(b.canPull(1, 1), true);
   assert.equal(b.isPullable(2), true);
 });
@@ -114,8 +114,8 @@ test('被挡住时 slide 等于滑到阻挡物之前的单位数', () => {
     { axis: 'x', cells: [v(0, 0, 0), v(1, 0, 0)] }, // 前端在 x=1
     { axis: 'z', cells: [v(3, 0, 0), v(3, 0, 1)] }, // 阻挡物在 x=3
   ]));
-  assert.deepEqual(b.pullResult(1, 1), { ok: false, slide: 1 }); // 前端停在 x=2
-  assert.deepEqual(b.pullResult(1, -1), { ok: true, slide: 2 });
+  assert.deepEqual(b.pullResult(1, 1), { ok: false, slide: 1, blockedBy: [2] }); // 前端停在 x=2
+  assert.deepEqual(b.pullResult(1, -1), { ok: true, slide: 2, blockedBy: [] });
   assert.equal(b.canPull(1, 1), false);
   assert.equal(b.isPullable(1), true);
 });
@@ -125,7 +125,20 @@ test('前端紧贴阻挡物时 slide 为 0', () => {
     { axis: 'x', cells: [v(0, 0, 0), v(1, 0, 0)] },
     { axis: 'z', cells: [v(2, 0, 0), v(2, 0, 1)] },
   ]));
-  assert.deepEqual(b.pullResult(1, 1), { ok: false, slide: 0 });
+  assert.deepEqual(b.pullResult(1, 1), { ok: false, slide: 0, blockedBy: [2] });
+});
+
+test('被挡住时给出挡在路径上的全部木条', () => {
+  const b = new Board(level(4, [
+    { axis: 'x', cells: [v(0, 0, 0), v(1, 0, 0), v(0, 1, 0), v(1, 1, 0)] },
+    { axis: 'z', cells: [v(2, 0, 0), v(2, 0, 1)] },
+    { axis: 'y', cells: [v(2, 1, 0), v(2, 2, 0)] },
+  ]));
+  // 2 号和 3 号同时挡在滑 1 格后的位置上
+  assert.deepEqual(b.pullResult(1, 1), { ok: false, slide: 0, blockedBy: [2, 3] });
+  // 移走 2 号之后，3 号仍然挡着
+  assert.equal(b.remove(2, 1), true);
+  assert.deepEqual(b.pullResult(1, 1), { ok: false, slide: 0, blockedBy: [3] });
 });
 
 test('木条自身的体素不构成阻挡', () => {
@@ -133,10 +146,10 @@ test('木条自身的体素不构成阻挡', () => {
     { axis: 'x', cells: [v(0, 0, 0), v(2, 0, 0)] }, // 中间挖掉一格
     { axis: 'y', cells: [v(1, 1, 0), v(1, 2, 0), v(1, 3, 0)] },
   ]));
-  assert.deepEqual(b.pullResult(1, 1), { ok: true, slide: 4 });
-  assert.deepEqual(b.pullResult(1, -1), { ok: true, slide: 3 });
-  assert.deepEqual(b.pullResult(2, 1), { ok: true, slide: 3 });
-  assert.deepEqual(b.pullResult(2, -1), { ok: true, slide: 4 });
+  assert.deepEqual(b.pullResult(1, 1), { ok: true, slide: 4, blockedBy: [] });
+  assert.deepEqual(b.pullResult(1, -1), { ok: true, slide: 3, blockedBy: [] });
+  assert.deepEqual(b.pullResult(2, 1), { ok: true, slide: 3, blockedBy: [] });
+  assert.deepEqual(b.pullResult(2, -1), { ok: true, slide: 4, blockedBy: [] });
 });
 
 test('网格之外不构成阻挡', () => {
@@ -144,10 +157,10 @@ test('网格之外不构成阻挡', () => {
     { axis: 'x', cells: [v(2, 0, 0), v(3, 0, 0)] }, // 贴着正端边缘
     { axis: 'x', cells: [v(0, 1, 0), v(1, 1, 0)] }, // 贴着负端边缘
   ]));
-  assert.deepEqual(b.pullResult(1, 1), { ok: true, slide: 2 });
-  assert.deepEqual(b.pullResult(1, -1), { ok: true, slide: 4 });
-  assert.deepEqual(b.pullResult(2, -1), { ok: true, slide: 2 });
-  assert.deepEqual(b.pullResult(2, 1), { ok: true, slide: 4 });
+  assert.deepEqual(b.pullResult(1, 1), { ok: true, slide: 2, blockedBy: [] });
+  assert.deepEqual(b.pullResult(1, -1), { ok: true, slide: 4, blockedBy: [] });
+  assert.deepEqual(b.pullResult(2, -1), { ok: true, slide: 2, blockedBy: [] });
+  assert.deepEqual(b.pullResult(2, 1), { ok: true, slide: 4, blockedBy: [] });
 });
 
 test('不在滑动路径上的木条不构成阻挡', () => {
@@ -155,7 +168,7 @@ test('不在滑动路径上的木条不构成阻挡', () => {
     { axis: 'x', cells: [v(0, 0, 0), v(1, 0, 0)] }, // 路径在 y=0、z=0
     { axis: 'y', cells: [v(3, 1, 0), v(3, 2, 0)] }, // 位于 y=1、2
   ]));
-  assert.deepEqual(b.pullResult(1, 1), { ok: true, slide: 4 });
+  assert.deepEqual(b.pullResult(1, 1), { ok: true, slide: 4, blockedBy: [] });
 });
 
 test('尾部体素在木条头部滑出网格之后才撞上其他木条时，仍然算被挡住', () => {
@@ -163,7 +176,7 @@ test('尾部体素在木条头部滑出网格之后才撞上其他木条时，�
     { axis: 'x', cells: [v(0, 0, 0), v(3, 0, 0)] }, // 头部在 x=3，滑 1 格就出网格
     { axis: 'z', cells: [v(2, 0, 0), v(2, 0, 1)] }, // 尾部滑 2 格后撞上它
   ]));
-  assert.deepEqual(b.pullResult(1, 1), { ok: false, slide: 1 });
+  assert.deepEqual(b.pullResult(1, 1), { ok: false, slide: 1, blockedBy: [2] });
 });
 
 test('移除阻挡物后木条解锁，被挡住的木条无法移除', () => {
@@ -242,10 +255,10 @@ test('pieceAt 返回体素上的木条，木条被移除后返回 null', () => {
 
 test('传入不存在的编号或操作已移除的木条时，不做任何处理', () => {
   const b = new Board(chainLevel());
-  assert.deepEqual(b.pullResult(99, 1), { ok: false, slide: 0 });
+  assert.deepEqual(b.pullResult(99, 1), { ok: false, slide: 0, blockedBy: [] });
   assert.equal(b.isPullable(99), false);
   assert.equal(b.remove(1, 1), true);
-  assert.deepEqual(b.pullResult(1, 1), { ok: false, slide: 0 });
+  assert.deepEqual(b.pullResult(1, 1), { ok: false, slide: 0, blockedBy: [] });
   assert.equal(b.canPull(1, -1), false);
   assert.equal(b.remove(1, 1), false);
 });
@@ -257,8 +270,8 @@ test('求解器：有先后依赖的关卡有解，轮数等于依赖的层数',
 test('求解器：互相锁死的两根木条无解', () => {
   const b = new Board(lockLevel());
   for (const id of [1, 2]) {
-    assert.deepEqual(b.pullResult(id, 1), { ok: false, slide: 0 });
-    assert.deepEqual(b.pullResult(id, -1), { ok: false, slide: 0 });
+    assert.deepEqual(b.pullResult(id, 1), { ok: false, slide: 0, blockedBy: [id === 1 ? 2 : 1] });
+    assert.deepEqual(b.pullResult(id, -1), { ok: false, slide: 0, blockedBy: [id === 1 ? 2 : 1] });
   }
   assert.deepEqual(solve(lockLevel()), { solvable: false, initialPullable: 0, rounds: 0 });
 });

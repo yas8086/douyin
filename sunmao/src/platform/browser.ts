@@ -1,3 +1,4 @@
+import type { Point } from '../core/types.js';
 import { LOGICAL_W } from '../render/renderer.js';
 import { browserStorage } from '../storage.js';
 import type { Env, PointerPhase, SoundKind } from './env.js';
@@ -46,9 +47,15 @@ export function createBrowserEnv(): Env {
       window.addEventListener('resize', listener);
     },
     onPointer(listener) {
+      // 记下此刻按着的全部指针，捏合缩放要用到两根手指的位置
+      const active = new Map<number, Point>();
       const emit = (phase: PointerPhase, event: PointerEvent): void => {
         const rect = canvas.getBoundingClientRect();
-        listener({ phase, x: event.clientX - rect.left, y: event.clientY - rect.top });
+        const p = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+        if (phase === 'up') active.delete(event.pointerId);
+        // 没有按下的鼠标移动不算触摸
+        else if (phase === 'down' || active.has(event.pointerId)) active.set(event.pointerId, p);
+        listener({ phase, x: p.x, y: p.y, touches: [...active.values()] });
       };
       canvas.addEventListener('pointerdown', (event) => {
         event.preventDefault();

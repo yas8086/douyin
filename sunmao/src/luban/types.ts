@@ -48,6 +48,8 @@ export interface PullResult {
    * 被挡住时是滑到阻挡物之前所需的单位数，可能为 0。
    */
   readonly slide: number;
+  /** 被挡住时，挡在滑动路径上的木条编号；路径畅通时为空 */
+  readonly blockedBy: readonly number[];
 }
 
 /** 沿各轴走一步的增量 */

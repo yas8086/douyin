@@ -29,18 +29,22 @@ export interface LockView {
   readonly hintDir: Sign | null;
   /** 提示脉冲，0 到 1 */
   readonly hintPulse: number;
+  /** 挡住别人的木条编号；没有时为空 */
+  readonly blockIds: readonly number[];
+  /** 挡路高亮的脉冲，0 到 1 */
+  readonly blockPulse: number;
 }
 
 /** 木条颜色，按木条编号取模使用 */
 export const PIECE_COLORS: readonly string[] = [
   '#d9b27c', // 浅枫木
   '#b98548', // 柚木
-  '#a8623a', // 樱桃木
+  '#a66c48', // 樱桃木
   '#8b4a2b', // 酸枝
   '#6e472b', // 胡桃木
   '#5a3524', // 紫檀
   '#c49a62', // 榉木
-  '#a84f2c', // 红花梨
+  '#9c5535', // 红花梨
 ];
 
 /** 木条编号对应的木色 */
@@ -84,6 +88,8 @@ export function drawHintArrow(
   const { min, max } = pieceBounds(piece);
   const axis = AXIS_VEC[piece.axis];
   const dir = view.hintDir;
+  // 展开视图里木条已经沿长轴错开，起点要跟着位移走
+  const offset = view.poses.get(piece.id)?.offset ?? 0;
   // 起点在木条截面中心
   const start: Vec3 = {
     x: (min.x + max.x + 1) / 2,
@@ -91,7 +97,7 @@ export function drawHintArrow(
     z: (min.z + max.z + 1) / 2,
   };
   // 再挪到朝抽出方向的那一端的端面上：体素占 [min, max+1]
-  start[piece.axis] = (dir > 0 ? max[piece.axis] + 1 : min[piece.axis]) + dir * 0.12;
+  start[piece.axis] = (dir > 0 ? max[piece.axis] + 1 : min[piece.axis]) + offset + dir * 0.12;
   const end: Vec3 = {
     x: start.x + axis.x * dir * ARROW_LENGTH,
     y: start.y + axis.y * dir * ARROW_LENGTH,

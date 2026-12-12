@@ -54,6 +54,8 @@ function viewOf(level, options = {}) {
     hintId: options.hintId ?? null,
     hintDir: options.hintDir ?? null,
     hintPulse: options.hintPulse ?? 0,
+    blockIds: options.blockIds ?? [],
+    blockPulse: options.blockPulse ?? 0,
   };
 }
 
@@ -622,6 +624,25 @@ test('提示箭头：没有提示或木条已移除时不画', () => {
     VP,
   );
   assert.equal(calls2.length, 0);
+});
+
+test('提示箭头：展开视图里木条错开时，箭头跟着木条走', () => {
+  const level = { index: 1, size: 4, pieces: [lineX(1, 1, 1)] };
+  const camera = createCamera();
+  const startOf = (offset) => project({ x: 4.12 + offset, y: 1.5, z: 1.5 }, camera, level.size, VP);
+
+  const { ctx, calls } = fakeCtx();
+  const moved = viewOf(level, {
+    hintId: 1,
+    hintDir: 1,
+    hintPulse: 0.5,
+    poses: new Map([[1, { offset: 1.5, alpha: 1 }]]),
+  });
+  drawHintArrow(ctx, moved, camera, VP);
+  const a = startOf(1.5);
+  const moves = calls.filter((c) => c[0] === 'moveTo');
+  near(moves[0][1], a.x, 1e-9);
+  near(moves[0][2], a.y, 1e-9);
 });
 
 test('提示箭头：从木条朝向抽出方向的一端出发，沿抽出方向伸出', () => {
